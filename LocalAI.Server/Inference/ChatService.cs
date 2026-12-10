@@ -3,24 +3,10 @@ using LocalAI.Server.Data.Repositories;
 using LocalAI.Server.OpenAi;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using System.Threading.Channels;
 
 namespace LocalAI.Server.Inference
 {
-    public sealed class BadRequestException(string message, string? param = null) : Exception(message)
-    {
-        public string? Param { get; } = param;
-    }
-
-    /// <summary>
-    /// What a chat request produces, in order: optionally a compaction, then text, then the final statistics.
-    /// </summary>
-    public abstract record ChatStreamItem;
-    public sealed record CompactionItem(CompactionInfo Info) : ChatStreamItem;
-    public sealed record TextItem(ChatTextEvent Event) : ChatStreamItem;
-    public sealed record DoneItem(GenerationStats Stats) : ChatStreamItem;
-
     /// <summary>
     /// Runs chat completions: applies stored system prompts, JSON mode and reasoning settings,
     /// keeps the conversation inside the context window by compacting it, and generates the reply.

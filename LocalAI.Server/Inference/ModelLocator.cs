@@ -6,11 +6,6 @@ using System.Text.Json.Nodes;
 namespace LocalAI.Server.Inference
 {
     /// <summary>
-    /// The folder that ONNX Runtime GenAI loads a model from (it holds a genai_config.json).
-    /// </summary>
-    public sealed record ResolvedModel(string ConfigDirectory, string Description, bool Generated);
-
-    /// <summary>
     /// Finds the folder to load a model from. Models published for ONNX Runtime GenAI already have a genai_config.json.
     /// Models exported for transformers.js (onnx\model*.onnx) do not, so one is generated from the Hugging Face
     /// config.json in a prepared folder that hard links the model files (the download folder is never changed).

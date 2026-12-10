@@ -7,11 +7,6 @@ using System.Text.RegularExpressions;
 namespace LocalAI.Server.Inference
 {
     /// <summary>
-    /// The result of running a built-in tool. The text is what is sent back to the model as the tool message.
-    /// </summary>
-    public sealed record ToolExecutionResult(string Name, string Content, bool IsError);
-
-    /// <summary>
     /// File tools that run on the server: read_file, write_file, list_files, find_files and grep.
     /// They only work inside the workspace folder (the ToolWorkspaceRoot setting); paths that leave it are refused.
     /// </summary>
@@ -345,6 +340,4 @@ namespace LocalAI.Server.Inference
 
         #endregion
     }
-
-    public sealed class ToolException(string message) : Exception(message);
 }

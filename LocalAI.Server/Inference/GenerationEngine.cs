@@ -1,4 +1,3 @@
-using LocalAI.Server.Data.Models;
 using LocalAI.Server.OpenAi;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using System.Diagnostics;
@@ -6,46 +5,6 @@ using System.Text;
 
 namespace LocalAI.Server.Inference
 {
-    public sealed class GenerationSettings
-    {
-        public int MaxTokens { get; set; } = 512;
-        public double Temperature { get; set; } = 0.7;
-        public double TopP { get; set; } = 0.9;
-        public int TopK { get; set; } = 40;
-        public double RepetitionPenalty { get; set; } = 1.0;
-        public int? Seed { get; set; }
-        /// <summary>When set, output is constrained to JSON that matches this schema.</summary>
-        public string? JsonSchema { get; set; }
-        /// <summary>Whether the output starts with a &lt;think&gt; block that should be split out.</summary>
-        public bool ParseReasoning { get; set; }
-        public List<string> StopSequences { get; set; } = [];
-        /// <summary>When set, tool calls are parsed out of the content.</summary>
-        public ToolPlan? Tools { get; set; }
-    }
-
-    public enum ChatEventKind
-    {
-        Reasoning,
-        Content,
-        ToolCall
-    }
-
-    public readonly record struct ChatTextEvent(ChatEventKind Kind, string Text, ToolCall? Call = null);
-
-    public sealed class GenerationStats
-    {
-        public int PromptTokens { get; set; }
-        public int CompletionTokens { get; set; }
-        public int ReasoningTokens { get; set; }
-        public string FinishReason { get; set; } = "stop";
-        public double PromptMs { get; set; }
-        public double GenerationMs { get; set; }
-        /// <summary>Set when constrained JSON decoding was requested but the runtime could not provide it.</summary>
-        public bool GuidanceUnavailable { get; set; }
-
-        public double TokensPerSecond => GenerationMs > 0 ? CompletionTokens / (GenerationMs / 1000.0) : 0;
-    }
-
     /// <summary>
     /// Runs generation with ONNX Runtime GenAI. Callers must hold a <see cref="ModelLease"/>.
     /// </summary>
@@ -298,12 +257,5 @@ namespace LocalAI.Server.Inference
             stats.GenerationMs = (stopwatch.Elapsed - generationStart).TotalMilliseconds;
             return stats;
         }
-    }
-
-    public sealed class ContextLengthExceededException(int promptTokens, int contextLength)
-        : Exception($"The prompt is {promptTokens} tokens, which does not fit the model's context window of {contextLength} tokens.")
-    {
-        public int PromptTokens { get; } = promptTokens;
-        public int ContextLength { get; } = contextLength;
     }
 }
