@@ -1,1 +1,116 @@
-# ONNX.GenAI
+# LocalAI
+
+An OpenAI compatible API (ASP.NET Core, .NET 10) that serves local ONNX models on the **CPU** with
+[ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai), plus a test chat page.
+
+| Project | What it is |
+| --- | --- |
+| `LocalAI.Server` | The API, the SQLite database and the chat page (`wwwroot`). |
+| `LocalAI.Tester` | Console app that tests every model through the API. |
+
+## Run
+
+```powershell
+dotnet run --project LocalAI.Server
+```
+
+Open <http://localhost:5124> for the chat page. The port is set by `Urls` in `appsettings.json`.
+
+Test all models (the server must be running):
+
+```powershell
+dotnet run --project LocalAI.Tester
+```
+
+Pass a base URL and a model filter to narrow it down, e.g. `dotnet run --project LocalAI.Tester -- http://localhost:5124 qwen3`.
+
+## Models
+
+All models, their paths and their settings are rows in the `ModelProfile` table, seeded with:
+
+| Id | Folder | Variant used | Reasoning | Tools |
+| --- | --- | --- | --- | --- |
+| `phi-3-mini-128k-instruct` | `C:\AIModels\microsoft\Phi-3-mini-128k-instruct-onnx` | `cpu_and_mobile\cpu-int4-rtn-block-32-acc-level-4` | – | – |
+| `phi-4-mini-instruct` | `C:\AIModels\microsoft\Phi-4-mini-instruct-onnx` | automatic (CPU int4) | – | Phi-4 format |
+| `phi-4-mini-reasoning` | `C:\AIModels\microsoft\Phi-4-mini-reasoning-onnx` | automatic (CPU int4) | always | – |
+| `qwen2.5-0.5b-instruct` | `C:\AIModels\onnx-community\Qwen2.5-0.5B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | Hermes |
+| `qwen2.5-1.5b-instruct` | `C:\AIModels\onnx-community\Qwen2.5-1.5B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | Hermes |
+| `qwen3-0.6b` | `C:\AIModels\onnx-community\Qwen3-0.6B-ONNX` | automatic (CPU int4) | toggle | Hermes |
+| `qwen3-1.7b` | `C:\AIModels\onnx-community\Qwen3-1.7B-ONNX` | automatic (CPU int4) | toggle | Hermes |
+
+* Folders published for ONNX Runtime GenAI are used as they are; the best CPU build is picked when `Variant` is empty.
+* The Qwen2.5 folders are transformers.js exports without a `genai_config.json`. One is generated from the
+  Hugging Face `config.json` into `App_Data\Prepared\<id>` next to hard links of the model files, so the download
+  folders are never changed.
+* Each model's prompt format, reasoning mode, tool format, context length, default max tokens, sampling defaults,
+  default system prompt and compaction prompt can be edited on the chat page (**Prompts, models & settings… → Models**)
+  or with `PUT /api/models/{id}`.
+
+## Database
+
+SQLite at `App_Data\LocalAI.db`, accessed with `NTDLS.SqliteDapperWrapper`. All SQL is in embedded scripts under
+`LocalAI.Server\Data\Repositories\Scripts`; schema changes are numbered migration scripts tracked with `PRAGMA user_version`.
+
+| Table | Holds |
+| --- | --- |
+| `SystemPrompt` | System prompts. |
+| `CompactionPrompt` | Prompts for summarizing a conversation (placeholders `{transcript}`, `{previous_summary}`, `{max_words}`). |
+| `ModelProfile` | Models, paths and settings. |
+| `Setting` | Server-wide settings: `IntraOpThreads`, `MaxLoadedModels`, `ToolWorkspaceRoot`, `ToolMaxReadBytes`, `ToolMaxResults`. |
+
+`IntraOpThreads` defaults to 8: on this Core Ultra 7 155H (6 P-cores + 8 E-cores + 2 LP E-cores) letting
+ONNX Runtime use every core was about 3× slower for the 1.7B model (4 vs 12 tokens/s).
+
+## API
+
+### `POST /v1/chat/completions`
+
+Standard OpenAI fields: `model`, `messages` (string or text-part content), `stream`, `stream_options.include_usage`,
+`temperature`, `top_p`, `max_tokens` / `max_completion_tokens`, `stop`, `seed`, `response_format`,
+`tools`, `tool_choice`, `reasoning_effort`. `n` must be 1.
+
+Extensions: `top_k`, `repetition_penalty`, `enable_thinking` (or `chat_template_kwargs.enable_thinking`),
+`system_prompt_id`, `builtin_tools`, `compaction`.
+
+**Reasoning.** Thinking is returned in `message.reasoning_content` (streamed as `delta.reasoning_content`) and never in
+`content`. Its token count is in `usage.completion_tokens_details.reasoning_tokens`. Qwen3 can be switched off with
+`enable_thinking: false` or `reasoning_effort: "none"`; Phi-4-mini-reasoning always thinks. Reasoning in earlier
+assistant messages is not sent back to the model.
+
+**JSON.** `response_format: {"type": "json_object"}` or `{"type": "json_schema", "json_schema": {"schema": …}}`
+uses constrained decoding (llguidance), so the output is valid JSON that matches the schema. Models that reason first think
+freely, and only the answer after the reasoning is constrained. JSON mode is ignored when tools are offered.
+
+**Tools.** OpenAI-style `tools` / `tool_choice` (`auto`, `required`, `none` or a named function). Calls come back as
+`message.tool_calls` with `finish_reason: "tool_calls"`; send results back as `{"role": "tool", "tool_call_id": …}`.
+Supported by the Qwen models (Hermes `<tool_call>` format) and Phi-4-mini-instruct (`<|tool_call|>` format); other models
+return a 400 when given tools.
+
+**Built-in file tools.** `builtin_tools: true` adds `read_file`, `write_file`, `list_files`, `find_files` and `grep` to the
+tools. They run inside the workspace folder (`ToolWorkspaceRoot`, default `App_Data\Workspace`), and paths that leave it
+are refused. The client runs them by calling `POST /api/tools/execute` with `{"name": …, "arguments": …}`; the chat page
+does this automatically.
+
+**Context and compaction.** Each model has a context window (`ContextLength`). When a prompt passes
+`compaction.threshold` (default 0.75) of the window, the older messages are summarized with the model's compaction prompt
+(`compaction.keep_recent`, default 4, are kept word for word), and the summary is added as a system message starting with
+`[Summary of the earlier conversation]`. The response includes a `compaction` object (in streams, a chunk with no
+choices) whose `messages` should replace the client's history. Send `compaction: {"enabled": false}` to turn it off;
+a prompt that does not fit then gets a `context_length_exceeded` error.
+
+### Other endpoints
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/models` | Models with extensions: `context_length`, `reasoning`, `supports_tools`, `available`, `loaded`, `defaults`. |
+| `POST /v1/context/compact` | Compact `messages` now; returns the compaction object. |
+| `POST /v1/context/tokens` | Count the prompt tokens of `messages`. |
+| `GET/POST/PUT/DELETE /api/system-prompts[/{id}]` | System prompts. |
+| `GET/POST/PUT/DELETE /api/compaction-prompts[/{id}]` | Compaction prompts. |
+| `GET /api/models`, `PUT /api/models/{id}` | Model profiles. |
+| `POST /api/models/{id}/load`, `/unload` | Load or unload a model. |
+| `GET /api/settings`, `PUT /api/settings/{name}` | Server settings. |
+| `GET /api/tools`, `POST /api/tools/execute` | Built-in tool definitions and execution. |
+
+Requests run one at a time (inference is CPU bound). At most `MaxLoadedModels` models stay in memory; the least recently
+used one is unloaded first.

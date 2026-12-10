@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LocalAI Test Chat</title>
+    <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+    <div class="app">
+        <!-- Settings column -->
+        <aside class="sidebar" id="sidebar">
+            <header class="brand">
+                <h1>LocalAI</h1>
+                <span class="muted">CPU · ONNX Runtime GenAI</span>
+            </header>
+
+            <section class="panel">
+                <h2>Model</h2>
+                <select id="model"></select>
+                <div class="model-meta" id="modelMeta"></div>
+                <div class="row">
+                    <button type="button" id="loadModel">Load</button>
+                    <button type="button" id="unloadModel">Unload</button>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>System prompt</h2>
+                <select id="systemPromptSelect"></select>
+                <textarea id="systemPrompt" rows="4" placeholder="System prompt (empty: none)"></textarea>
+                <div class="row">
+                    <button type="button" id="saveSystemPrompt" title="Save changes to the selected prompt">Save</button>
+                    <button type="button" id="newSystemPrompt" title="Save as a new prompt">Save as…</button>
+                    <button type="button" id="deleteSystemPrompt" class="danger">Delete</button>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>Generation</h2>
+                <label class="field"><span>Temperature <output id="temperatureValue"></output></span>
+                    <input type="range" id="temperature" min="0" max="2" step="0.05" /></label>
+                <label class="field"><span>Top P <output id="topPValue"></output></span>
+                    <input type="range" id="topP" min="0.05" max="1" step="0.01" /></label>
+                <div class="grid2">
+                    <label class="field"><span>Top K</span><input type="number" id="topK" min="0" max="500" /></label>
+                    <label class="field"><span>Repetition penalty</span><input type="number" id="repetitionPenalty" min="0.5" max="2" step="0.01" /></label>
+                    <label class="field"><span>Max tokens</span><input type="number" id="maxTokens" min="1" /></label>
+                    <label class="field"><span>Seed</span><input type="number" id="seed" placeholder="random" /></label>
+                </div>
+                <label class="field"><span>Stop sequences (one per line)</span><textarea id="stop" rows="2"></textarea></label>
+                <label class="check"><input type="checkbox" id="stream" checked /> Stream</label>
+                <label class="check" id="thinkingRow"><input type="checkbox" id="thinking" checked /> Thinking (reasoning)</label>
+                <div class="muted small" id="thinkingNote"></div>
+            </section>
+
+            <section class="panel">
+                <h2>Response format</h2>
+                <select id="responseFormat">
+                    <option value="text">Text</option>
+                    <option value="json_object">JSON object</option>
+                    <option value="json_schema">JSON schema</option>
+                </select>
+                <textarea id="jsonSchema" rows="6" class="mono hidden" spellcheck="false">{
+  "type": "object",
+  "properties": {
+    "answer": { "type": "string" },
+    "confidence": { "type": "number" }
+  },
+  "required": ["answer", "confidence"]
+}</textarea>
+            </section>
+
+            <section class="panel" id="toolsPanel">
+                <h2>Tools</h2>
+                <label class="check"><input type="checkbox" id="useTools" /> Built-in file tools</label>
+                <label class="check"><input type="checkbox" id="autoRunTools" checked /> Run tool calls automatically</label>
+                <div class="grid2">
+                    <label class="field"><span>Tool choice</span>
+                        <select id="toolChoice">
+                            <option value="auto">auto</option>
+                            <option value="required">required</option>
+                            <option value="none">none</option>
+                        </select></label>
+                    <label class="field"><span>Max rounds</span><input type="number" id="maxToolRounds" min="1" max="20" value="5" /></label>
+                </div>
+                <div class="muted small" id="toolsNote"></div>
+            </section>
+
+            <section class="panel">
+                <h2>Context &amp; compaction</h2>
+                <div class="meter" title="Prompt tokens of the last request / context window"><div id="contextBar"></div></div>
+                <div class="muted small" id="contextText">–</div>
+                <label class="check"><input type="checkbox" id="autoCompact" checked /> Compact automatically</label>
+                <div class="grid2">
+                    <label class="field"><span>Threshold</span><input type="number" id="compactThreshold" min="0.1" max="1" step="0.05" value="0.75" /></label>
+                    <label class="field"><span>Keep recent</span><input type="number" id="keepRecent" min="1" max="50" value="4" /></label>
+                    <label class="field"><span>Summary tokens</span><input type="number" id="summaryTokens" min="64" max="4096" value="512" /></label>
+                </div>
+                <label class="field"><span>Compaction prompt</span><select id="compactionPromptSelect"></select></label>
+                <div class="row">
+                    <button type="button" id="compactNow">Compact now</button>
+                    <button type="button" id="countTokens">Count tokens</button>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="row">
+                    <button type="button" id="openAdmin">Prompts, models &amp; settings…</button>
+                </div>
+            </section>
+        </aside>
+
+        <!-- Chat column -->
+        <main class="chat">
+            <header class="chat-header">
+                <button type="button" id="toggleSidebar" class="icon" title="Settings">☰</button>
+                <div class="title" id="chatTitle">Chat</div>
+                <button type="button" id="exportChat" title="Copy the conversation as OpenAI messages JSON">Copy JSON</button>
+                <button type="button" id="clearChat">Clear</button>
+            </header>
+            <div class="messages" id="messages">
+                <div class="empty" id="emptyState">
+                    <p>Pick a model and say something.</p>
+                    <p class="muted small">Requests go through the same OpenAI compatible API at <code>/v1/chat/completions</code>.</p>
+                </div>
+            </div>
+            <form class="composer" id="composer">
+                <textarea id="input" rows="3" placeholder="Message (Enter to send, Shift+Enter for a new line)"></textarea>
+                <div class="composer-actions">
+                    <span class="muted small" id="status"></span>
+                    <button type="button" id="stopButton" class="danger hidden">Stop</button>
+                    <button type="submit" id="sendButton" class="primary">Send</button>
+                </div>
+            </form>
+        </main>
+    </div>
+
+    <!-- Admin dialog -->
+    <dialog id="admin">
+        <form method="dialog" class="dialog-header">
+            <nav class="tabs">
+                <button type="button" data-tab="tabSystem" class="active">System prompts</button>
+                <button type="button" data-tab="tabCompaction">Compaction prompts</button>
+                <button type="button" data-tab="tabModels">Models</button>
+                <button type="button" data-tab="tabSettings">Server settings</button>
+            </nav>
+            <button class="icon" value="close" title="Close">✕</button>
+        </form>
+
+        <div class="tab" id="tabSystem">
+            <div class="split">
+                <ul class="list" id="systemList"></ul>
+                <div class="editor">
+                    <label class="field"><span>Name</span><input id="spName" /></label>
+                    <label class="field"><span>Description</span><input id="spDescription" /></label>
+                    <label class="field"><span>Content</span><textarea id="spContent" rows="12"></textarea></label>
+                    <div class="row">
+                        <button type="button" id="spSave" class="primary">Save</button>
+                        <button type="button" id="spNew">New</button>
+                        <button type="button" id="spDelete" class="danger">Delete</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab hidden" id="tabCompaction">
+            <div class="split">
+                <ul class="list" id="compactionList"></ul>
+                <div class="editor">
+                    <label class="field"><span>Name</span><input id="cpName" /></label>
+                    <label class="field"><span>Description</span><input id="cpDescription" /></label>
+                    <label class="field"><span>System prompt</span><textarea id="cpSystem" rows="3"></textarea></label>
+                    <label class="field"><span>Instruction template — placeholders: {transcript}, {previous_summary}, {max_words}</span>
+                        <textarea id="cpTemplate" rows="10"></textarea></label>
+                    <div class="row">
+                        <button type="button" id="cpSave" class="primary">Save</button>
+                        <button type="button" id="cpNew">New</button>
+                        <button type="button" id="cpDelete" class="danger">Delete</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab hidden" id="tabModels">
+            <div class="split">
+                <ul class="list" id="modelList"></ul>
+                <div class="editor" id="modelEditor"></div>
+            </div>
+        </div>
+
+        <div class="tab hidden" id="tabSettings">
+            <div id="settingsList"></div>
+        </div>
+    </dialog>
+
+    <script src="js/app.js"></script>
+</body>
+</html>

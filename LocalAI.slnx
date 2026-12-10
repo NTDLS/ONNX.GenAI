@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="LocalAI.Server/LocalAI.Server.csproj" />
+  <Project Path="LocalAI.Tester/LocalAI.Tester.csproj" />
+</Solution>
