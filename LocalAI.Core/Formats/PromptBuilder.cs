@@ -29,7 +29,7 @@ namespace LocalAI.Core.Formats
                 tools.Syntax.AddDescription(turns, tools.Syntax.DescribeTools(tools.Tools));
             }
 
-            turns = template.Prepare(turns, tools != null);
+            turns = template.Prepare(turns, new PromptContext(tools != null, disableThinking));
 
             var prompt = new StringBuilder();
             for (int i = 0; i < turns.Count; i++)

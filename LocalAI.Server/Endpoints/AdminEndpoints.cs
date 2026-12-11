@@ -3,6 +3,7 @@ using LocalAI.Core.Inference;
 using LocalAI.Core.Tools;
 using LocalAI.Server.Data.Models;
 using LocalAI.Server.Data.Repositories;
+using LocalAI.Server.Markdown;
 using LocalAI.Server.Inference;
 using LocalAI.Server.OpenAi;
 using Microsoft.Data.Sqlite;
@@ -155,6 +156,17 @@ namespace LocalAI.Server.Endpoints
                 return settings.Update(name, setting!.Value ?? string.Empty)
                     ? Json(settings.List().First(o => o.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                     : NotFound("setting", name);
+            });
+
+            #endregion
+
+            #region Markdown.
+
+            api.MapPost("/markdown", async (HttpContext http, MarkdownRenderer markdown) =>
+            {
+                var (request, error) = await OpenAiEndpoints.ReadAsync<MarkdownRequest>(http);
+                if (error != null) return error;
+                return Json(new { Html = request!.Texts.Select(markdown.ToHtml).ToList() });
             });
 
             #endregion

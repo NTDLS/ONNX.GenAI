@@ -5,10 +5,12 @@ using LocalAI.Models.Gemma;
 using LocalAI.Models.Llama;
 using LocalAI.Models.Phi;
 using LocalAI.Models.Qwen;
+using LocalAI.Models.SmolLM;
 using LocalAI.Server.Data;
 using LocalAI.Server.Data.Repositories;
 using LocalAI.Server.Endpoints;
 using LocalAI.Server.Inference;
+using LocalAI.Server.Markdown;
 using LocalAI.Server.OpenAi;
 
 namespace LocalAI.Server
@@ -35,7 +37,8 @@ namespace LocalAI.Server
                 .Add(QwenFamily.Instance)
                 .Add(PhiFamily.Instance)
                 .Add(LlamaFamily.Instance)
-                .Add(GemmaFamily.Instance));
+                .Add(GemmaFamily.Instance)
+                .Add(SmolLMFamily.Instance));
 
             builder.Services.AddSingleton(sp => new ModelLocator(Path.Combine(dataDirectory, "Prepared"),
                 sp.GetRequiredService<ILogger<ModelLocator>>()));
@@ -43,6 +46,7 @@ namespace LocalAI.Server
             builder.Services.AddSingleton(sp => new GenerationEngine(sp.GetRequiredService<ILogger<GenerationEngine>>()));
             builder.Services.AddSingleton(sp => new ChatRunner(sp.GetRequiredService<GenerationEngine>(), sp.GetRequiredService<ILogger<ChatRunner>>()));
             builder.Services.AddSingleton<ChatService>();
+            builder.Services.AddSingleton<MarkdownRenderer>();
             builder.Services.AddSingleton(sp =>
             {
                 var settings = sp.GetRequiredService<SettingRepository>();

@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="NTDLS.SqliteDapperWrapper" Version="1.5.0" />
   </ItemGroup>
 
@@ -26,6 +27,7 @@
     <ProjectReference Include="..\LocalAI.Models.Llama\LocalAI.Models.Llama.csproj" />
     <ProjectReference Include="..\LocalAI.Models.Phi\LocalAI.Models.Phi.csproj" />
     <ProjectReference Include="..\LocalAI.Models.Qwen\LocalAI.Models.Qwen.csproj" />
+    <ProjectReference Include="..\LocalAI.Models.SmolLM\LocalAI.Models.SmolLM.csproj" />
   </ItemGroup>
 
 </Project>

@@ -10,6 +10,7 @@ An OpenAI compatible API (ASP.NET Core, .NET 10) that serves local ONNX models o
 | `LocalAI.Models.Phi` | The `Phi3` and `Phi4` prompt formats and the `Phi4` tool syntax. |
 | `LocalAI.Models.Llama` | The `Llama3` prompt format and tool syntax. |
 | `LocalAI.Models.Gemma` | The `Gemma` prompt format. |
+| `LocalAI.Models.SmolLM` | The `SmolLM3` prompt format (switchable reasoning) and tool syntax. |
 | `LocalAI.Server` | The OpenAI compatible API, the SQLite database and the chat page (`wwwroot`). |
 | `LocalAI.Tester` | Console app that tests every model through the API. |
 
@@ -84,16 +85,22 @@ All models, their paths and their settings are rows in the `ModelProfile` table,
 | `qwen2.5-1.5b-instruct` | `C:\AIModels\onnx-community\Qwen2.5-1.5B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | Hermes |
 | `qwen3-0.6b` | `C:\AIModels\onnx-community\Qwen3-0.6B-ONNX` | automatic (CPU int4) | toggle | Hermes |
 | `qwen3-1.7b` | `C:\AIModels\onnx-community\Qwen3-1.7B-ONNX` | automatic (CPU int4) | toggle | Hermes |
+| `qwen3-4b` | `C:\AIModels\onnx-community\Qwen3-4B-ONNX` | automatic (CPU int4) | toggle | Hermes |
+| `qwen3-4b-instruct-2507` | `C:\AIModels\onnx-community\Qwen3-4B-Instruct-2507-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Hermes |
 | `llama-3.2-1b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-1B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
 | `llama-3.2-3b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-3B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
 | `gemma-3-1b-it` | `C:\AIModels\onnx-community\gemma-3-1b-it-ONNX` | `onnx\model_q4.onnx` (generated config) | – | – |
+| `smollm3-3b` | `C:\AIModels\HuggingFaceTB\SmolLM3-3B-ONNX` | `onnx\model_q4.onnx` (generated config) | toggle | SmolLM3 |
+
+Only these variants are kept on disk; the GPU, NPU and other precision builds were deleted.
 
 * Folders published for ONNX Runtime GenAI are used as they are; the best CPU build is picked when `Variant` is empty.
-* The Qwen2.5, Llama 3.2 and Gemma 3 folders are transformers.js exports without a `genai_config.json`. One is
+* The Qwen2.5, Qwen3-4B-Instruct-2507, Llama 3.2, Gemma 3 and SmolLM3 folders are transformers.js exports without a `genai_config.json`. One is
   generated from the Hugging Face `config.json` into `App_Data\Prepared\<id>` next to hard links of the model files
   (all of its weight files, e.g. `model_q4.onnx_data` and `model_q4.onnx_data_1`), so the download folders are never changed.
 * Prompt formats (from the family libraries; `GET /api/formats` lists them): `ChatML` (Qwen), `Phi3`, `Phi4`, `Llama3` (a system turn with the knowledge cut-off and today's date,
-  as in Meta's template) and `Gemma` (no system role: the system prompt starts the first user message). The BOS token
+  as in Meta's template) `Gemma` (no system role: the system prompt starts the first user message) and `SmolLM3` (a metadata system block with
+`/think` or `/no_think`; its own default prompts are the `SmolLM` and `SmolLM Reasoning` rows in `SystemPrompt`). The BOS token
   these last two need is added only when the tokenizer does not add it itself.
 * Each model's prompt format, reasoning mode, tool format, context length, default max tokens, sampling defaults,
   default system prompt and compaction prompt can be edited on the chat page (**Prompts, models & settings… → Models**)

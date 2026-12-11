@@ -241,3 +241,50 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); }
     .split { grid-template-columns: 1fr; }
     .setting { grid-template-columns: 1fr; }
 }
+
+/* Markdown in chat bubbles (rendered by the server with Markdig). */
+.bubble.markdown { white-space: normal; }
+.bubble.markdown > :first-child { margin-top: 0; }
+.bubble.markdown > :last-child { margin-bottom: 0; }
+.bubble.markdown p, .bubble.markdown ul, .bubble.markdown ol, .bubble.markdown pre,
+.bubble.markdown blockquote, .bubble.markdown table, .bubble.markdown dl { margin: 0 0 .7em; }
+.bubble.markdown h1, .bubble.markdown h2, .bubble.markdown h3,
+.bubble.markdown h4, .bubble.markdown h5, .bubble.markdown h6 { margin: .9em 0 .45em; line-height: 1.25; }
+.bubble.markdown h1 { font-size: 1.35em; }
+.bubble.markdown h2 { font-size: 1.2em; }
+.bubble.markdown h3 { font-size: 1.08em; }
+.bubble.markdown h4, .bubble.markdown h5, .bubble.markdown h6 { font-size: 1em; }
+.bubble.markdown ul, .bubble.markdown ol { padding-left: 1.5em; }
+.bubble.markdown li > p { margin: 0; }
+.bubble.markdown li + li { margin-top: .2em; }
+.bubble.markdown ul.contains-task-list { list-style: none; padding-left: .4em; }
+.bubble.markdown .task-list-item input { margin: 0 .4em 0 0; vertical-align: middle; }
+.bubble.markdown code {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: .9em;
+    background: var(--code);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: .05em .3em;
+}
+.bubble.markdown pre {
+    background: var(--code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    overflow-x: auto;
+    white-space: pre;
+}
+.bubble.markdown pre code { background: none; border: 0; padding: 0; font-size: 12.5px; }
+.bubble.markdown blockquote { border-left: 3px solid var(--border); padding: .1em 0 .1em .8em; color: var(--muted); }
+.bubble.markdown table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
+.bubble.markdown th, .bubble.markdown td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+.bubble.markdown th { background: var(--surface-2); }
+.bubble.markdown hr { border: 0; border-top: 1px solid var(--border); margin: .9em 0; }
+.bubble.markdown a { color: var(--accent); }
+.bubble.markdown img { max-width: 100%; }
+.bubble.markdown .footnotes { font-size: .9em; color: var(--muted); }
+.bubble.markdown .emoji { font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+/* While streaming, the cursor follows the last block instead of sitting on a line of its own. */
+.bubble.cursor.markdown:not(:empty)::after { content: none; }
+.bubble.cursor.markdown > :last-child::after { content: "▍"; animation: blink 1s steps(2) infinite; color: var(--accent); }

@@ -24,7 +24,7 @@ namespace LocalAI.Core.Formats
         /// Adjusts the turns to what the format expects (e.g. a fixed system header, or no system role at all).
         /// Called after the tools were described.
         /// </summary>
-        public virtual List<PromptTurn> Prepare(List<PromptTurn> turns, bool toolsOffered) => turns;
+        public virtual List<PromptTurn> Prepare(List<PromptTurn> turns, PromptContext context) => turns;
 
         /// <summary>
         /// Appends one turn. An open-ended turn is the assistant's reply in progress: it is not closed so the model continues it.

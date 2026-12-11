@@ -22,10 +22,10 @@ namespace LocalAI.Models.Llama
         /// Llama 3 always starts with a system turn that carries its knowledge cut-off and today's date
         /// (and, when tools are offered, the ipython environment), followed by the system prompt.
         /// </summary>
-        public override List<PromptTurn> Prepare(List<PromptTurn> turns, bool toolsOffered)
+        public override List<PromptTurn> Prepare(List<PromptTurn> turns, PromptContext context)
         {
             var header = new StringBuilder();
-            if (toolsOffered) header.Append("Environment: ipython\n");
+            if (context.ToolsOffered) header.Append("Environment: ipython\n");
             header.Append("Cutting Knowledge Date: December 2023\n");
             header.Append("Today Date: ").Append(DateTime.Now.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)).Append("\n\n");
 

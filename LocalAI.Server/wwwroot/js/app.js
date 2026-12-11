@@ -387,6 +387,61 @@
         if (force || nearBottom) element.scrollTop = element.scrollHeight;
     }
 
+    // ---------------------------------------------------------------- Markdown
+
+    // Chat messages are rendered to HTML by the server with Markdig (markdown, emoji shortcodes and smileys);
+    // raw HTML in a message is escaped there and unsafe links are removed, so the result can be inserted as is.
+    const markdownCache = new Map(); // text -> Promise<html>
+
+    function markdownHtml(texts) {
+        const missing = [...new Set(texts.filter(t => t && !markdownCache.has(t)))];
+        if (missing.length) {
+            const request = api("POST", "/api/markdown", { texts: missing }).then(r => r.html);
+            missing.forEach((t, i) => markdownCache.set(t, request.then(html => html[i])));
+            request.catch(() => missing.forEach(t => markdownCache.delete(t)));
+            while (markdownCache.size > 300) markdownCache.delete(markdownCache.keys().next().value);
+        }
+        return Promise.all(texts.map(t => t ? markdownCache.get(t) : ""));
+    }
+
+    // Shows text as markdown in an element. Updates while a reply streams are coalesced: one render at a time,
+    // always of the latest text, and the plain text shows until the first render arrives.
+    function markdownView(element) {
+        let latest = "", shown = null, busy = false;
+        element.classList.add("markdown");
+
+        async function pump() {
+            if (busy) return;
+            busy = true;
+            try {
+                while (latest !== shown) {
+                    const text = latest;
+                    try {
+                        const [html] = await markdownHtml([text]);
+                        element.innerHTML = html;
+                        for (const link of element.querySelectorAll("a")) {
+                            if (link.getAttribute("href")) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+                            else link.removeAttribute("href");
+                        }
+                    } catch {
+                        element.textContent = text;
+                    }
+                    shown = text;
+                }
+            } finally {
+                busy = false;
+            }
+        }
+
+        return {
+            set(text) {
+                latest = text || "";
+                if (shown === null) element.textContent = latest;
+                pump();
+            }
+        };
+    }
+
     function clearEmpty() {
         $("emptyState")?.classList.add("hidden");
     }
@@ -395,7 +450,17 @@
         const element = messagesElement();
         element.querySelectorAll(".message, .notice").forEach(o => o.remove());
         $("emptyState").classList.toggle("hidden", state.conversation.length > 0);
+        //One request renders the whole conversation; each message then finds its HTML in the cache.
+        markdownHtml(state.conversation.filter(m => m.role !== "tool").map(m => messageText(m))).catch(() => { /* rendered one by one */ });
         for (const message of state.conversation) renderMessage(message);
+    }
+
+    function isSummary(message) {
+        return message.role === "system" && (message.content || "").startsWith(SUMMARY_HEADER);
+    }
+
+    function messageText(message) {
+        return isSummary(message) ? message.content.slice(SUMMARY_HEADER.length).trim() : (message.content || "");
     }
 
     function messageShell(role, label) {
@@ -416,12 +481,13 @@
             view.finish(message, null, null, null);
             return;
         }
-        const isSummary = message.role === "system" && (message.content || "").startsWith(SUMMARY_HEADER);
-        const label = message.role === "tool" ? `tool result · ${message.name ?? ""}` : isSummary ? "conversation summary" : message.role;
+        const label = message.role === "tool" ? `tool result · ${message.name ?? ""}` : isSummary(message) ? "conversation summary" : message.role;
         const wrapper = messageShell(message.role, label);
         const bubble = document.createElement("div");
         bubble.className = "bubble";
-        bubble.textContent = isSummary ? message.content.slice(SUMMARY_HEADER.length).trim() : message.content;
+        //Tool results are data (file contents, listings), so they stay plain text.
+        if (message.role === "tool") bubble.textContent = message.content;
+        else markdownView(bubble).set(messageText(message));
         wrapper.appendChild(bubble);
         scrollToBottom(true);
     }
@@ -437,6 +503,7 @@
         const stats = document.createElement("div");
         stats.className = "stats";
         wrapper.append(reasoning, bubble, calls, stats);
+        const content = markdownView(bubble);
         const startedAt = performance.now();
 
         function draw(message) {
@@ -445,7 +512,7 @@
             reasoning.querySelector(".text").textContent = thinking;
             if (thinking && !message.content && !reasoning.dataset.touched) reasoning.open = true;
             reasoning.querySelector("summary").textContent = `Reasoning (${thinking.length.toLocaleString()} chars)`;
-            bubble.textContent = message.content || "";
+            content.set(message.content);
             bubble.classList.toggle("hidden", !message.content && (thinking || message.tool_calls?.length) && !bubble.classList.contains("cursor"));
             calls.innerHTML = "";
             for (const call of message.tool_calls || []) {
@@ -471,7 +538,7 @@
                 draw(message);
                 if (!message.content && !(message.tool_calls?.length)) {
                     bubble.classList.remove("hidden");
-                    bubble.textContent = message.reasoning_content ? "(no answer after the reasoning)" : "(empty)";
+                    content.set(message.reasoning_content ? "(no answer after the reasoning)" : "(empty)");
                     bubble.classList.add("muted");
                 }
                 const parts = [];

@@ -203,7 +203,9 @@ namespace LocalAI.Core.Inference
             try
             {
                 var hf = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "config.json")));
-                var node = hf?["transformers.js_config"]?["use_external_data_format"]?[Path.GetFileName(onnxFile)];
+                //Either one setting for every file, or a map of file name to setting.
+                var format = hf?["transformers.js_config"]?["use_external_data_format"];
+                var node = format is JsonObject files ? files[Path.GetFileName(onnxFile)] : format;
                 return node?.GetValueKind() switch
                 {
                     JsonValueKind.Number => node.GetValue<int>(),

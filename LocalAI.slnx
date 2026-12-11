@@ -4,6 +4,7 @@
   <Project Path="LocalAI.Models.Llama/LocalAI.Models.Llama.csproj" />
   <Project Path="LocalAI.Models.Phi/LocalAI.Models.Phi.csproj" />
   <Project Path="LocalAI.Models.Qwen/LocalAI.Models.Qwen.csproj" />
+  <Project Path="LocalAI.Models.SmolLM/LocalAI.Models.SmolLM.csproj" />
   <Project Path="LocalAI.Server/LocalAI.Server.csproj" />
   <Project Path="LocalAI.Tester/LocalAI.Tester.csproj" />
 </Solution>

@@ -22,7 +22,7 @@ namespace LocalAI.Models.Gemma
         /// start of the first user message, later system messages become user text, and neighbouring turns of the
         /// same role are merged.
         /// </summary>
-        public override List<PromptTurn> Prepare(List<PromptTurn> turns, bool toolsOffered)
+        public override List<PromptTurn> Prepare(List<PromptTurn> turns, PromptContext context)
         {
             string? system = null;
             if (turns.Count > 0 && turns[0].Role == "system")
