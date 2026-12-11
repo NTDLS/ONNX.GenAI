@@ -22,7 +22,8 @@ namespace LocalAI.Server.Data
             @"Scripts\Schema\V003_ToolFormat.sql",
             @"Scripts\Schema\V004_Setting.sql",
             @"Scripts\Schema\V005_LlamaGemma.sql",
-            @"Scripts\Schema\V006_Qwen4BSmolLM3.sql"
+            @"Scripts\Schema\V006_Qwen4BSmolLM3.sql",
+            @"Scripts\Schema\V007_SmolLM.sql"
         ];
 
         static Database()

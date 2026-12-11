@@ -5,12 +5,12 @@ An OpenAI compatible API (ASP.NET Core, .NET 10) that serves local ONNX models o
 
 | Project | What it is |
 | --- | --- |
-| `LocalAI.Core` | The model harness, usable without the server: loading models (and generating configs for transformers.js exports), generation, reasoning and tool-call parsing, JSON mode, context compaction and the built-in file tools. |
-| `LocalAI.Models.Qwen` | The `ChatML` prompt format (Qwen2.5, Qwen3); Qwen calls tools with the Hermes syntax from `LocalAI.Core`. |
+| `LocalAI.Core` | The model harness, usable without the server: loading models (and generating configs for transformers.js exports), generation, reasoning and tool-call parsing, JSON mode, context compaction and the built-in file tools. It also holds the formats several families share: the `ChatML` prompt format and the `Hermes` tool syntax. |
+| `LocalAI.Models.Qwen` | Qwen2.5 and Qwen3 (ChatML prompts, Hermes tool calls). |
 | `LocalAI.Models.Phi` | The `Phi3` and `Phi4` prompt formats and the `Phi4` tool syntax. |
 | `LocalAI.Models.Llama` | The `Llama3` prompt format and tool syntax. |
 | `LocalAI.Models.Gemma` | The `Gemma` prompt format. |
-| `LocalAI.Models.SmolLM` | The `SmolLM3` prompt format (switchable reasoning) and tool syntax. |
+| `LocalAI.Models.SmolLM` | The `SmolLM3` prompt format (switchable reasoning) and tool syntax, and the `SmolLM2` tool syntax (SmolLM and SmolLM2 use ChatML). |
 | `LocalAI.Server` | The OpenAI compatible API, the SQLite database and the chat page (`wwwroot`). |
 | `LocalAI.Tester` | Console app that tests every model through the API. |
 
@@ -27,7 +27,6 @@ Reference `LocalAI.Core` and the family libraries you need:
 using LocalAI.Core;
 using LocalAI.Core.Chat;
 using LocalAI.Core.Formats;
-using LocalAI.Models.Qwen;
 
 using var model = LocalModel.Load(new ModelDefinition
 {
@@ -90,12 +89,18 @@ All models, their paths and their settings are rows in the `ModelProfile` table,
 | `llama-3.2-1b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-1B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
 | `llama-3.2-3b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-3B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
 | `gemma-3-1b-it` | `C:\AIModels\onnx-community\gemma-3-1b-it-ONNX` | `onnx\model_q4.onnx` (generated config) | – | – |
+| `smollm-135m` | `C:\AIModels\HuggingFaceTB\SmolLM-135M` | `onnx\model_int8.onnx` (generated config) | – | – |
+| `smollm-1.7b-instruct` | `C:\AIModels\HuggingFaceTB\SmolLM-1.7B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | – |
+| `smollm2-135m-instruct` | `C:\AIModels\HuggingFaceTB\SmolLM2-135M-Instruct` | `onnx\model_int8.onnx` (generated config) | – | – |
+| `smollm2-1.7b-instruct` | `C:\AIModels\HuggingFaceTB\SmolLM2-1.7B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | SmolLM2 |
 | `smollm3-3b` | `C:\AIModels\HuggingFaceTB\SmolLM3-3B-ONNX` | `onnx\model_q4.onnx` (generated config) | toggle | SmolLM3 |
 
 Only these variants are kept on disk; the GPU, NPU and other precision builds were deleted.
 
 * Folders published for ONNX Runtime GenAI are used as they are; the best CPU build is picked when `Variant` is empty.
-* The Qwen2.5, Qwen3-4B-Instruct-2507, Llama 3.2, Gemma 3 and SmolLM3 folders are transformers.js exports without a `genai_config.json`. One is
+* `smollm-135m` is a base model: it continues text instead of following instructions. The 135M models use their int8
+  build, which at that size is both smaller and more accurate than q4.
+* The Qwen2.5, Qwen3-4B-Instruct-2507, Llama 3.2, Gemma 3 and SmolLM folders are transformers.js exports without a `genai_config.json`. One is
   generated from the Hugging Face `config.json` into `App_Data\Prepared\<id>` next to hard links of the model files
   (all of its weight files, e.g. `model_q4.onnx_data` and `model_q4.onnx_data_1`), so the download folders are never changed.
 * Prompt formats (from the family libraries; `GET /api/formats` lists them): `ChatML` (Qwen), `Phi3`, `Phi4`, `Llama3` (a system turn with the knowledge cut-off and today's date,

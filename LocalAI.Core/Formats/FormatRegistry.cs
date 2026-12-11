@@ -2,7 +2,8 @@ namespace LocalAI.Core.Formats
 {
     /// <summary>
     /// Finds prompt formats and tool syntaxes by name (as they are stored in configuration).
-    /// Model family libraries are added with <see cref="Add(IModelFamily)"/>; the Hermes tool syntax is always present.
+    /// Model family libraries are added with <see cref="Add(IModelFamily)"/>; the shared ChatML format and Hermes tool
+    /// syntax are always present.
     /// </summary>
     public sealed class FormatRegistry
     {
@@ -15,6 +16,7 @@ namespace LocalAI.Core.Formats
 
         public FormatRegistry()
         {
+            Add(ChatMLTemplate.Instance);
             Add(HermesToolSyntax.Instance);
         }
 

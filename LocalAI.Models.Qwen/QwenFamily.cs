@@ -3,7 +3,7 @@ using LocalAI.Core.Formats;
 namespace LocalAI.Models.Qwen
 {
     /// <summary>
-    /// Qwen2.5 and Qwen3: the ChatML prompt format and Hermes tool calls.
+    /// Qwen2.5 and Qwen3: the ChatML prompt format and Hermes tool calls (both shared formats from LocalAI.Core).
     /// </summary>
     public sealed class QwenFamily : IModelFamily
     {

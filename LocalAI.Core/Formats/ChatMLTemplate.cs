@@ -1,11 +1,10 @@
-using LocalAI.Core.Formats;
 using System.Text;
 
-namespace LocalAI.Models.Qwen
+namespace LocalAI.Core.Formats
 {
     /// <summary>
-    /// ChatML: &lt;|im_start|&gt;role\n ... &lt;|im_end|&gt;\n (Qwen2.5, Qwen3). Qwen3's thinking can be switched off
-    /// by pre-filling an empty thinking block.
+    /// ChatML: &lt;|im_start|&gt;role\n ... &lt;|im_end|&gt;\n, shared by many model families (Qwen2.5, Qwen3, SmolLM2, ...).
+    /// Qwen3's thinking can be switched off by pre-filling an empty thinking block.
     /// </summary>
     public sealed class ChatMLTemplate : ChatTemplate
     {

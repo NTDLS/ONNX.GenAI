@@ -96,7 +96,11 @@ namespace LocalAI.Core.Inference
 
                 var body = buffer[..end];
                 var parsed = ToolJson.ParseCalls(body);
-                if (parsed != null)
+                if (IsEmptyList(body))
+                {
+                    //Some formats write an empty list when no tool fits; that is not content.
+                }
+                else if (parsed != null)
                 {
                     calls.AddRange(parsed);
                     Calls.AddRange(parsed);
@@ -145,6 +149,8 @@ namespace LocalAI.Core.Inference
             }
             return ((_tagged ? _start : string.Empty) + buffer, []);
         }
+
+        private static bool IsEmptyList(string body) => body.Trim() is "[]";
 
         private void Reset(string text)
         {
