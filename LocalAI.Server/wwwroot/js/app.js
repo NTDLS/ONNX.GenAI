@@ -12,6 +12,7 @@
         systemPrompts: [],
         compactionPrompts: [],
         settings: [],
+        formats: { chat_formats: [], tool_formats: [] }, // registered by the model family libraries
         conversation: [],      // OpenAI messages without the system prompt (a compaction summary may be first)
         abort: null,
         busy: false,
@@ -37,16 +38,18 @@
     // ---------------------------------------------------------------- Loading
 
     async function loadAll() {
-        const [models, systemPrompts, compactionPrompts, settings] = await Promise.all([
+        const [models, systemPrompts, compactionPrompts, settings, formats] = await Promise.all([
             api("GET", "/api/models"),
             api("GET", "/api/system-prompts"),
             api("GET", "/api/compaction-prompts"),
-            api("GET", "/api/settings")
+            api("GET", "/api/settings"),
+            api("GET", "/api/formats")
         ]);
         state.models = models;
         state.systemPrompts = systemPrompts;
         state.compactionPrompts = compactionPrompts;
         state.settings = settings;
+        state.formats = formats;
     }
 
     function currentModel() {
@@ -706,9 +709,9 @@
                 ["display_name", "Display name", "text"],
                 ["path", "Folder", "text"],
                 ["variant", "Variant (sub folder with genai_config.json, or onnx file; empty = automatic)", "text"],
-                ["chat_format", "Prompt format", ["ChatML", "Phi3", "Phi4", "Llama3", "Gemma"]],
+                ["chat_format", "Prompt format", state.formats.chat_formats],
                 ["reasoning_mode", "Reasoning", ["None", "Toggle", "Always"]],
-                ["tool_format", "Tool calling", ["None", "Hermes", "Phi4", "Llama3"]],
+                ["tool_format", "Tool calling", state.formats.tool_formats],
                 ["context_length", "Context length (tokens)", "number"],
                 ["default_max_tokens", "Default max tokens", "number"],
                 ["temperature", "Temperature", "number"],

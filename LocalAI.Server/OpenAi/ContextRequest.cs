@@ -1,3 +1,5 @@
+using LocalAI.Core.Chat;
+
 namespace LocalAI.Server.OpenAi
 {
     /// <summary>

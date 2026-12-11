@@ -7,7 +7,6 @@
     <RootNamespace>LocalAI.Server</RootNamespace>
     <!-- ONNX Runtime GenAI ships native binaries for x64. -->
     <PlatformTarget>x64</PlatformTarget>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,8 +17,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI" Version="0.20.0" />
     <PackageReference Include="NTDLS.SqliteDapperWrapper" Version="1.5.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LocalAI.Core\LocalAI.Core.csproj" />
+    <ProjectReference Include="..\LocalAI.Models.Gemma\LocalAI.Models.Gemma.csproj" />
+    <ProjectReference Include="..\LocalAI.Models.Llama\LocalAI.Models.Llama.csproj" />
+    <ProjectReference Include="..\LocalAI.Models.Phi\LocalAI.Models.Phi.csproj" />
+    <ProjectReference Include="..\LocalAI.Models.Qwen\LocalAI.Models.Qwen.csproj" />
   </ItemGroup>
 
 </Project>

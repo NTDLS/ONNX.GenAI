@@ -1,3 +1,5 @@
+using LocalAI.Core.Chat;
+
 namespace LocalAI.Server.OpenAi
 {
     public sealed class ChatDelta

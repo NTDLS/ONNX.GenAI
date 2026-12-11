@@ -1,26 +1,22 @@
+using LocalAI.Core;
+using LocalAI.Core.Chat;
+using LocalAI.Core.Inference;
+using LocalAI.Core.Tools;
 using LocalAI.Server.Data.Models;
 using LocalAI.Server.Data.Repositories;
 using LocalAI.Server.OpenAi;
 using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Channels;
+using System.Text.Json;
 
 namespace LocalAI.Server.Inference
 {
     /// <summary>
-    /// Runs chat completions: applies stored system prompts, JSON mode and reasoning settings,
-    /// keeps the conversation inside the context window by compacting it, and generates the reply.
+    /// Runs the API's chat requests: validates them, applies what is stored in the database (system prompts,
+    /// compaction prompts, built-in tools) and hands them to the library's <see cref="ChatRunner"/>.
     /// </summary>
-    public sealed class ChatService(ModelManager models, GenerationEngine engine, SystemPromptRepository systemPrompts,
-        CompactionPromptRepository compactionPrompts, BuiltInTools builtInTools, ILogger<ChatService> logger)
+    public sealed class ChatService(ModelManager models, ChatRunner runner, SystemPromptRepository systemPrompts,
+        CompactionPromptRepository compactionPrompts, BuiltInTools builtInTools)
     {
-        /// <summary>The first line of the system message that holds a compaction summary.</summary>
-        public const string SummaryHeader = "[Summary of the earlier conversation]";
-
-        private const double DefaultThreshold = 0.75;
-        private const int DefaultKeepRecent = 4;
-        private const int DefaultSummaryTokens = 512;
-
         /// <summary>
         /// Runs a chat completion, streaming what it produces.
         /// </summary>
@@ -29,34 +25,12 @@ namespace LocalAI.Server.Inference
         {
             Validate(request);
 
-            var channel = Channel.CreateUnbounded<ChatStreamItem>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
-
             using var lease = await models.AcquireAsync(request.Model, cancellationToken);
+            var options = ToOptions(lease, request);
 
-            var worker = Task.Run(() =>
+            await foreach (var item in runner.RunAsync(lease.Model, options, cancellationToken))
             {
-                try
-                {
-                    Run(lease.Model, request, item => channel.Writer.TryWrite(item), cancellationToken);
-                    channel.Writer.TryComplete();
-                }
-                catch (Exception ex)
-                {
-                    channel.Writer.TryComplete(ex);
-                }
-            }, CancellationToken.None);
-
-            try
-            {
-                await foreach (var item in channel.Reader.ReadAllAsync(CancellationToken.None))
-                {
-                    yield return item;
-                }
-            }
-            finally
-            {
-                //Release the model only once generation has actually stopped.
-                await worker;
+                yield return item;
             }
         }
 
@@ -75,72 +49,86 @@ namespace LocalAI.Server.Inference
                 throw new BadRequestException("'response_format.json_schema.schema' is required for json_schema.", "response_format");
         }
 
-        private void Run(LoadedModel model, ChatCompletionRequest request, Action<ChatStreamItem> emit, CancellationToken cancellationToken)
+        private ChatOptions ToOptions(ModelLease lease, ChatCompletionRequest request)
         {
-            var profile = model.Profile;
+            var definition = lease.Model.Definition;
+            var tools = request.Tools ?? [];
             if (request.BuiltinTools == true)
             {
-                request.Tools = [.. request.Tools ?? [], .. builtInTools.Definitions.Where(o => request.Tools?.Any(t => t.Function.Name == o.Function.Name) != true)];
+                tools = [.. tools, .. builtInTools.Definitions.Where(o => !tools.Any(t => t.Function.Name == o.Function.Name))];
             }
-            var tools = ToolPlan.From(profile, request);
-            bool thinking = ResolveThinking(profile, request.RequestedThinking());
-            if (tools?.Prefill() != null && profile.ReasoningMode == ReasoningMode.Toggle)
+            var toolChoice = ParseToolChoice(request.ToolChoice, tools);
+            if (toolChoice.Mode != ToolChoiceMode.None && tools.Any(IsFunction) && definition.ToolSyntax == null)
             {
-                thinking = false; //A forced call starts the reply, so there is no room to think first.
-            }
-            //Constrained JSON would prevent tool calls, so JSON mode only applies when no tools are offered.
-            string? jsonSchema = tools == null ? ResolveJsonSchema(request.ResponseFormat) : null;
-
-            var messages = PrepareMessages(profile, request.Messages, request.SystemPromptId);
-
-            int maxTokens = request.EffectiveMaxTokens ?? profile.DefaultMaxTokens;
-            var options = request.Compaction ?? new CompactionOptions();
-
-            var (fitted, compaction) = FitToContext(model, messages, maxTokens, thinking, options, force: false, cancellationToken, tools);
-            if (compaction != null)
-            {
-                emit(new CompactionItem(compaction));
+                throw new BadRequestException($"The model '{definition.Id}' was not trained to call tools.", "tools");
             }
 
-            //The JSON instructions are added after compaction so that the history given back to the client stays clean.
-            fitted = AddJsonInstruction(fitted, jsonSchema, request.ResponseFormat);
-            var prompt = ChatFormatter.Format(profile.ChatFormat, fitted, disableThinking: DisableThinkingPrefill(profile, thinking),
-                tools, profile.ToolFormat);
-            int promptTokens = model.CountPromptTokens(prompt);
-            int available = profile.ContextLength - promptTokens;
-            if (available < 1)
+            return new ChatOptions
             {
-                throw new ContextLengthExceededException(promptTokens, profile.ContextLength);
-            }
-
-            var settings = new GenerationSettings
-            {
-                MaxTokens = Math.Min(maxTokens, available),
-                Temperature = request.Temperature ?? profile.Temperature,
-                TopP = request.TopP ?? profile.TopP,
-                TopK = request.TopK ?? profile.TopK,
-                RepetitionPenalty = request.RepetitionPenalty ?? profile.RepetitionPenalty,
+                Messages = PrepareMessages(lease.Profile, request.Messages, request.SystemPromptId),
+                MaxTokens = request.EffectiveMaxTokens,
+                Temperature = request.Temperature,
+                TopP = request.TopP,
+                TopK = request.TopK,
+                RepetitionPenalty = request.RepetitionPenalty,
                 Seed = request.Seed,
-                JsonSchema = jsonSchema,
-                ParseReasoning = profile.ReasoningMode == ReasoningMode.Always || (profile.ReasoningMode == ReasoningMode.Toggle && thinking),
                 StopSequences = request.Stop ?? [],
-                Tools = tools
+                Thinking = request.RequestedThinking(),
+                JsonMode = request.ResponseFormat?.Type switch
+                {
+                    "json_object" => JsonMode.Object,
+                    "json_schema" => JsonMode.Schema,
+                    _ => JsonMode.None
+                },
+                JsonSchema = request.ResponseFormat?.Type == "json_schema" ? request.ResponseFormat.JsonSchema!.Schema!.Value.GetRawText() : null,
+                Tools = tools,
+                ToolChoice = toolChoice,
+                Compaction = ToCompactionSettings(lease.Profile, request.Compaction)
             };
+        }
 
-            var stats = engine.Generate(model, prompt, settings, text => emit(new TextItem(text)), cancellationToken);
-            emit(new DoneItem(stats));
+        private static bool IsFunction(ToolDefinition tool) => tool.Type == "function" && !string.IsNullOrWhiteSpace(tool.Function?.Name);
+
+        /// <summary>
+        /// "none", "auto", "required" or {"type": "function", "function": {"name": "..."}}.
+        /// </summary>
+        private static ToolChoice ParseToolChoice(JsonElement? choice, IReadOnlyList<ToolDefinition> tools)
+        {
+            if (choice is not JsonElement value) return ToolChoice.Auto;
+
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                return value.GetString() switch
+                {
+                    "auto" or null => ToolChoice.Auto,
+                    "none" => ToolChoice.None,
+                    "required" => ToolChoice.Required,
+                    _ => throw new BadRequestException("tool_choice must be none, auto, required or a function.", "tool_choice")
+                };
+            }
+
+            if (value.ValueKind == JsonValueKind.Object
+                && value.TryGetProperty("function", out var function)
+                && function.TryGetProperty("name", out var name))
+            {
+                var forced = name.GetString() ?? string.Empty;
+                if (!tools.Where(IsFunction).Any(o => o.Function.Name == forced))
+                    throw new BadRequestException($"tool_choice names the tool '{forced}', which is not in 'tools'.", "tool_choice");
+                return ToolChoice.Function(forced);
+            }
+
+            throw new BadRequestException("tool_choice must be none, auto, required or a function.", "tool_choice");
         }
 
         /// <summary>
-        /// Builds the message list for the model: adds the stored system prompt when the request has none,
-        /// and the JSON instructions when JSON output was requested.
+        /// Adds the stored system prompt when the request has none.
         /// </summary>
-        public List<ChatMessage> PrepareMessages(ModelProfile profile, IReadOnlyList<ChatMessage> source, int? systemPromptId)
+        private List<ChatMessage> PrepareMessages(ModelProfile profile, IReadOnlyList<ChatMessage> source, int? systemPromptId)
         {
             var messages = source.Select(o => new ChatMessage(o.Role, o.Content) { Name = o.Name, ToolCalls = o.ToolCalls, ToolCallId = o.ToolCallId }).ToList();
 
             bool hasSystem = messages.Count > 0 && messages[0].Role is "system" or "developer"
-                && !(messages[0].Content ?? string.Empty).StartsWith(SummaryHeader, StringComparison.Ordinal);
+                && !(messages[0].Content ?? string.Empty).StartsWith(ChatRunner.SummaryHeader, StringComparison.Ordinal);
 
             if (!hasSystem)
             {
@@ -156,288 +144,23 @@ namespace LocalAI.Server.Inference
             return messages;
         }
 
-        private static List<ChatMessage> AddJsonInstruction(List<ChatMessage> source, string? jsonSchema, ResponseFormat? responseFormat)
-        {
-            if (jsonSchema == null) return source;
-            var messages = source.Select(o => new ChatMessage(o.Role, o.Content) { Name = o.Name, ToolCalls = o.ToolCalls, ToolCallId = o.ToolCallId }).ToList();
-            if (jsonSchema != null)
-            {
-                var instruction = responseFormat?.Type == "json_schema"
-                    ? $"Respond only with a JSON object that matches this JSON schema:\n{jsonSchema}"
-                    : "Respond only with a valid JSON object.";
-
-                if (messages.Count > 0 && messages[0].Role is "system" or "developer")
-                {
-                    messages[0].Content = $"{messages[0].Content}\n\n{instruction}";
-                }
-                else
-                {
-                    messages.Insert(0, new ChatMessage("system", instruction));
-                }
-            }
-
-            return messages;
-        }
-
-        public static bool ResolveThinking(ModelProfile profile, bool? requested) => profile.ReasoningMode switch
-        {
-            ReasoningMode.None => false,
-            ReasoningMode.Always => true,
-            _ => requested ?? true
-        };
-
-        private static bool DisableThinkingPrefill(ModelProfile profile, bool thinking)
-            => profile.ReasoningMode == ReasoningMode.Toggle && !thinking;
-
-        private static string? ResolveJsonSchema(ResponseFormat? format) => format?.Type switch
-        {
-            "json_object" => """{"type":"object"}""",
-            "json_schema" => format.JsonSchema!.Schema!.Value.GetRawText(),
-            _ => null
-        };
-
-        #region Context and compaction.
-
         /// <summary>
-        /// Counts the tokens of the prompt that would be sent for these messages.
+        /// The request's compaction options, with the compaction prompt (the request's, the model's, or the first) from the database.
         /// </summary>
-        public static int CountPromptTokens(LoadedModel model, IReadOnlyList<ChatMessage> messages, bool thinking, ToolPlan? tools = null)
-            => model.CountPromptTokens(ChatFormatter.Format(model.Profile.ChatFormat, messages,
-                disableThinking: DisableThinkingPrefill(model.Profile, thinking), tools, model.Profile.ToolFormat));
-
-        /// <summary>
-        /// Compacts the conversation when it is close to the context window (or always, when forced).
-        /// Returns the messages to use and, when anything changed, a description of the compaction.
-        /// </summary>
-        public (List<ChatMessage> Messages, CompactionInfo? Info) FitToContext(LoadedModel model, List<ChatMessage> messages,
-            int maxTokens, bool thinking, CompactionOptions options, bool force, CancellationToken cancellationToken, ToolPlan? tools = null)
+        private CompactionSettings ToCompactionSettings(ModelProfile profile, CompactionOptions? options)
         {
-            var profile = model.Profile;
-            int limit = profile.ContextLength;
-            double threshold = Math.Clamp(options.Threshold ?? DefaultThreshold, 0.1, 1.0);
-            int reserve = Math.Min(maxTokens, limit / 4);
-            int before = CountPromptTokens(model, messages, thinking, tools);
+            var defaults = new CompactionSettings();
+            var promptId = options?.PromptId ?? profile.CompactionPromptId;
+            var prompt = (promptId.HasValue ? compactionPrompts.Get(promptId.Value) : null) ?? compactionPrompts.List().FirstOrDefault();
 
-            bool needed = before > limit * threshold || before + reserve > limit;
-            if (!force && !needed)
+            return new CompactionSettings
             {
-                return (messages, null);
-            }
-
-            if (!force && options.Enabled == false)
-            {
-                if (before + 1 > limit) throw new ContextLengthExceededException(before, limit);
-                return (messages, null); //Compaction is off; generation gets whatever room is left.
-            }
-
-            var info = new CompactionInfo { TokensBefore = before };
-            var result = Compact(model, messages, options, info, cancellationToken);
-
-            //If the kept messages alone are still too large, drop the oldest of them (the latest message is always kept).
-            int after = CountPromptTokens(model, result, thinking, tools);
-            int target = (int)(limit * threshold);
-            while (after + Math.Min(reserve, 256) > limit || (!force && after > target))
-            {
-                int first = result.FindIndex(o => o.Role is not ("system" or "developer"));
-                int conversationCount = result.Count - Math.Max(first, 0);
-                if (first < 0 || conversationCount <= 1) break;
-                result.RemoveAt(first);
-                info.Note = AppendNote(info.Note, "Dropped the oldest kept message to fit the context window.");
-                after = CountPromptTokens(model, result, thinking, tools);
-            }
-
-            info.TokensAfter = after;
-            info.Applied = info.SummarizedMessages > 0 || after < before;
-            info.Messages = result;
-
-            if (after >= limit)
-            {
-                throw new ContextLengthExceededException(after, limit);
-            }
-
-            logger.LogInformation("Compacted a conversation for {Model}: {Before} -> {After} tokens, {Count} messages summarized.",
-                profile.Id, before, after, info.SummarizedMessages);
-
-            return (result, info);
-        }
-
-        private static string AppendNote(string? note, string text) => note == null ? text : $"{note} {text}";
-
-        private List<ChatMessage> Compact(LoadedModel model, List<ChatMessage> messages, CompactionOptions options,
-            CompactionInfo info, CancellationToken cancellationToken)
-        {
-            var profile = model.Profile;
-
-            //Split into: leading system messages, an earlier summary (if any) and the conversation.
-            var leading = new List<ChatMessage>();
-            string? previousSummary = null;
-            int index = 0;
-            for (; index < messages.Count && messages[index].Role is "system" or "developer"; index++)
-            {
-                var content = messages[index].Content ?? string.Empty;
-                if (content.StartsWith(SummaryHeader, StringComparison.Ordinal))
-                {
-                    previousSummary = content[SummaryHeader.Length..].Trim();
-                }
-                else
-                {
-                    leading.Add(messages[index]);
-                }
-            }
-            var conversation = messages.Skip(index).ToList();
-
-            int keep = Math.Max(1, options.KeepRecent ?? DefaultKeepRecent);
-            if (conversation.Count <= keep)
-            {
-                keep = Math.Max(1, conversation.Count - 1);
-            }
-
-            var older = conversation.Take(conversation.Count - keep).ToList();
-            var recent = conversation.Skip(conversation.Count - keep).ToList();
-
-            if (older.Count == 0)
-            {
-                info.Note = "There were no older messages to summarize.";
-                var unchanged = new List<ChatMessage>(leading);
-                if (previousSummary != null) unchanged.Add(new ChatMessage("system", $"{SummaryHeader}\n{previousSummary}"));
-                unchanged.AddRange(recent);
-                return unchanged;
-            }
-
-            var promptId = options.PromptId ?? profile.CompactionPromptId;
-            var compactionPrompt = (promptId.HasValue ? compactionPrompts.Get(promptId.Value) : null)
-                ?? compactionPrompts.List().FirstOrDefault()
-                ?? throw new InvalidOperationException("There are no compaction prompts in the database.");
-
-            int summaryTokens = Math.Clamp(options.MaxSummaryTokens ?? DefaultSummaryTokens, 64, Math.Max(64, profile.ContextLength / 4));
-            var summary = Summarize(model, compactionPrompt, older, previousSummary, summaryTokens, cancellationToken);
-
-            info.Summary = summary;
-            info.SummarizedMessages = older.Count;
-
-            var result = new List<ChatMessage>(leading)
-            {
-                new("system", $"{SummaryHeader}\n{summary}")
+                Enabled = options?.Enabled ?? defaults.Enabled,
+                Threshold = options?.Threshold ?? defaults.Threshold,
+                KeepRecent = options?.KeepRecent ?? defaults.KeepRecent,
+                MaxSummaryTokens = options?.MaxSummaryTokens ?? defaults.MaxSummaryTokens,
+                Instructions = prompt != null ? new CompactionInstructions(prompt.SystemPrompt, prompt.InstructionTemplate) : defaults.Instructions
             };
-            result.AddRange(recent);
-            return result;
-        }
-
-        /// <summary>
-        /// Summarizes messages into a rolling summary. Transcripts that do not fit the context window are summarized in chunks.
-        /// </summary>
-        private string Summarize(LoadedModel model, CompactionPrompt prompt, List<ChatMessage> older, string? previousSummary,
-            int summaryTokens, CancellationToken cancellationToken)
-        {
-            var profile = model.Profile;
-            bool reasons = profile.ReasoningMode == ReasoningMode.Always;
-            //Models that always reason need room to think before they write the summary.
-            int generationTokens = reasons ? summaryTokens + 2048 : summaryTokens;
-
-            int overhead = model.CountTokens(BuildInstruction(prompt, previousSummary ?? string.Empty, string.Empty, summaryTokens))
-                + model.CountTokens(prompt.SystemPrompt) + 64;
-            int chunkBudget = profile.ContextLength - generationTokens - overhead - summaryTokens;
-            if (chunkBudget < 256)
-            {
-                generationTokens = summaryTokens;
-                chunkBudget = Math.Max(256, profile.ContextLength - generationTokens - overhead - summaryTokens);
-            }
-
-            var chunks = new List<string>();
-            var current = new StringBuilder();
-            int currentTokens = 0;
-            foreach (var message in older)
-            {
-                var line = TranscriptLine(message);
-                int tokens = model.CountTokens(line);
-                if (tokens > chunkBudget)
-                {
-                    //One very long message: keep its beginning and end.
-                    double ratio = (double)chunkBudget / tokens;
-                    int chars = (int)(line.Length * ratio * 0.9);
-                    line = line[..(chars / 2)] + "\n[...]\n" + line[^(chars / 2)..];
-                    tokens = model.CountTokens(line);
-                }
-                if (currentTokens + tokens > chunkBudget && current.Length > 0)
-                {
-                    chunks.Add(current.ToString());
-                    current.Clear();
-                    currentTokens = 0;
-                }
-                current.AppendLine(line).AppendLine();
-                currentTokens += tokens;
-            }
-            if (current.Length > 0) chunks.Add(current.ToString());
-
-            var summary = previousSummary;
-            foreach (var chunk in chunks)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var instruction = BuildInstruction(prompt, summary ?? string.Empty, chunk.Trim(), summaryTokens);
-                var request = new List<ChatMessage>
-                {
-                    new("system", prompt.SystemPrompt),
-                    new("user", instruction)
-                };
-                var text = ChatFormatter.Format(profile.ChatFormat, request, disableThinking: profile.ReasoningMode == ReasoningMode.Toggle);
-
-                var output = new StringBuilder();
-                var reasoning = new StringBuilder();
-                engine.Generate(model, text, new GenerationSettings
-                {
-                    MaxTokens = generationTokens,
-                    Temperature = 0.2,
-                    TopP = 0.9,
-                    TopK = 20,
-                    RepetitionPenalty = 1.05,
-                    Seed = 42,
-                    ParseReasoning = profile.ReasoningMode != ReasoningMode.None
-                }, e =>
-                {
-                    if (e.Kind == ChatEventKind.Content) output.Append(e.Text);
-                    else reasoning.Append(e.Text);
-                }, cancellationToken);
-
-                var result = output.ToString().Trim();
-                if (result.Length == 0)
-                {
-                    //The model ran out of room while reasoning; fall back to keeping the transcript's text, shortened.
-                    result = chunk.Length > summaryTokens * 3 ? chunk[..(summaryTokens * 3)] + " [...]" : chunk;
-                }
-                summary = result;
-            }
-
-            return summary ?? string.Empty;
-        }
-
-        private static string BuildInstruction(CompactionPrompt prompt, string previousSummary, string transcript, int summaryTokens)
-        {
-            var previous = string.IsNullOrWhiteSpace(previousSummary)
-                ? string.Empty
-                : $"Summary of the conversation before this transcript (merge it into your summary):\n{previousSummary}\n\n";
-
-            return prompt.InstructionTemplate
-                .Replace("{previous_summary}", previous, StringComparison.Ordinal)
-                .Replace("{max_words}", Math.Max(30, (int)(summaryTokens * 0.6)).ToString(), StringComparison.Ordinal)
-                .Replace("{transcript}", transcript, StringComparison.Ordinal);
-        }
-
-        private static string TranscriptLine(ChatMessage message)
-        {
-            var role = message.Role switch
-            {
-                "assistant" => "Assistant",
-                "system" or "developer" => "System",
-                "tool" or "function" => "Tool",
-                _ => "User"
-            };
-            var text = ChatFormatter.StripThinking(message.Content ?? string.Empty).Trim();
-            if (message.ToolCalls is { Count: > 0 } calls)
-            {
-                text = (text + "\n" + string.Join("\n", calls.Select(o => $"[called {o.Function.Name}({o.Function.Arguments})]"))).Trim();
-            }
-            return $"{role}: {text}";
         }
 
         /// <summary>
@@ -450,12 +173,8 @@ namespace LocalAI.Server.Inference
             using var lease = await models.AcquireAsync(request.Model, cancellationToken);
             return await Task.Run(() =>
             {
-                var model = lease.Model;
-                var messages = PrepareMessages(model.Profile, request.Messages, request.SystemPromptId);
-                int maxTokens = request.MaxTokens ?? model.Profile.DefaultMaxTokens;
-                var (_, info) = FitToContext(model, messages, maxTokens, thinking: false,
-                    request.Compaction ?? new CompactionOptions(), force: true, cancellationToken);
-                return info!;
+                var messages = PrepareMessages(lease.Profile, request.Messages, request.SystemPromptId);
+                return runner.Compact(lease.Model, messages, request.MaxTokens, ToCompactionSettings(lease.Profile, request.Compaction), cancellationToken);
             }, cancellationToken);
         }
 
@@ -466,17 +185,15 @@ namespace LocalAI.Server.Inference
         {
             using var lease = await models.AcquireAsync(request.Model, cancellationToken);
             var model = lease.Model;
-            var messages = PrepareMessages(model.Profile, request.Messages, request.SystemPromptId);
-            int tokens = CountPromptTokens(model, messages, thinking: false);
+            var messages = PrepareMessages(lease.Profile, request.Messages, request.SystemPromptId);
+            int tokens = ChatRunner.CountPromptTokens(model, messages);
             return new
             {
-                model = model.Profile.Id,
+                model = model.Definition.Id,
                 prompt_tokens = tokens,
-                context_length = model.Profile.ContextLength,
-                fraction = Math.Round((double)tokens / model.Profile.ContextLength, 4)
+                context_length = model.Definition.ContextLength,
+                fraction = Math.Round((double)tokens / model.Definition.ContextLength, 4)
             };
         }
-
-        #endregion
     }
 }

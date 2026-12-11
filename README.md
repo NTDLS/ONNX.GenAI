@@ -5,8 +5,55 @@ An OpenAI compatible API (ASP.NET Core, .NET 10) that serves local ONNX models o
 
 | Project | What it is |
 | --- | --- |
-| `LocalAI.Server` | The API, the SQLite database and the chat page (`wwwroot`). |
+| `LocalAI.Core` | The model harness, usable without the server: loading models (and generating configs for transformers.js exports), generation, reasoning and tool-call parsing, JSON mode, context compaction and the built-in file tools. |
+| `LocalAI.Models.Qwen` | The `ChatML` prompt format (Qwen2.5, Qwen3); Qwen calls tools with the Hermes syntax from `LocalAI.Core`. |
+| `LocalAI.Models.Phi` | The `Phi3` and `Phi4` prompt formats and the `Phi4` tool syntax. |
+| `LocalAI.Models.Llama` | The `Llama3` prompt format and tool syntax. |
+| `LocalAI.Models.Gemma` | The `Gemma` prompt format. |
+| `LocalAI.Server` | The OpenAI compatible API, the SQLite database and the chat page (`wwwroot`). |
 | `LocalAI.Tester` | Console app that tests every model through the API. |
+
+The libraries do not depend on ASP.NET Core or SQLite. Each family library derives from the core's `ChatTemplate` and
+`ToolSyntax` classes and exposes an `IModelFamily`; the server adds the families it serves to a `FormatRegistry`, which
+finds the formats by the names stored in the database. Supporting another family means adding a library like these
+and one line in `Program.cs`.
+
+## Use the libraries in another project
+
+Reference `LocalAI.Core` and the family libraries you need:
+
+```csharp
+using LocalAI.Core;
+using LocalAI.Core.Chat;
+using LocalAI.Core.Formats;
+using LocalAI.Models.Qwen;
+
+using var model = LocalModel.Load(new ModelDefinition
+{
+    Id = "qwen3-0.6b",
+    Path = @"C:\AIModels\onnx-community\Qwen3-0.6B-ONNX",
+    ChatTemplate = ChatMLTemplate.Instance,
+    ToolSyntax = HermesToolSyntax.Instance,     //null for models that were not trained to call tools
+    ReasoningMode = ReasoningMode.Toggle,
+    ContextLength = 8192
+});
+
+var reply = model.Chat("What is 12 * 12?");
+Console.WriteLine(reply.Content);               //reply.Reasoning holds the thinking
+
+var options = new ChatOptions
+{
+    Messages = [new ChatMessage("user", "Give me a JSON object with a name and an age.")],
+    Thinking = false,
+    JsonMode = JsonMode.Object
+};
+await foreach (var item in model.ChatStreamAsync(options)) { /* CompactionItem, TextItem, DoneItem */ }
+```
+
+`ChatOptions` also takes tools (`Tools`, `ToolChoice`; calls come back in `ChatResult.ToolCalls`), stop sequences,
+sampling settings and `Compaction` settings. `LocalModelOptions` sets the CPU thread count and where configs for
+transformers.js exports are generated (a temp folder by default). For several models with load/unload, use
+`ModelLocator`, `LoadedModel` and `ChatRunner` directly, as the server does.
 
 ## Run
 
@@ -45,7 +92,7 @@ All models, their paths and their settings are rows in the `ModelProfile` table,
 * The Qwen2.5, Llama 3.2 and Gemma 3 folders are transformers.js exports without a `genai_config.json`. One is
   generated from the Hugging Face `config.json` into `App_Data\Prepared\<id>` next to hard links of the model files
   (all of its weight files, e.g. `model_q4.onnx_data` and `model_q4.onnx_data_1`), so the download folders are never changed.
-* Prompt formats: `ChatML` (Qwen), `Phi3`, `Phi4`, `Llama3` (a system turn with the knowledge cut-off and today's date,
+* Prompt formats (from the family libraries; `GET /api/formats` lists them): `ChatML` (Qwen), `Phi3`, `Phi4`, `Llama3` (a system turn with the knowledge cut-off and today's date,
   as in Meta's template) and `Gemma` (no system role: the system prompt starts the first user message). The BOS token
   these last two need is added only when the tokenizer does not add it itself.
 * Each model's prompt format, reasoning mode, tool format, context length, default max tokens, sampling defaults,
@@ -115,6 +162,7 @@ a prompt that does not fit then gets a `context_length_exceeded` error.
 | `GET/POST/PUT/DELETE /api/system-prompts[/{id}]` | System prompts. |
 | `GET/POST/PUT/DELETE /api/compaction-prompts[/{id}]` | Compaction prompts. |
 | `GET /api/models`, `PUT /api/models/{id}` | Model profiles. |
+| `GET /api/formats` | The prompt formats and tool syntaxes the model family libraries provide. |
 | `POST /api/models/{id}/load`, `/unload` | Load or unload a model. |
 | `GET /api/settings`, `PUT /api/settings/{name}` | Server settings. |
 | `GET /api/tools`, `POST /api/tools/execute` | Built-in tool definitions and execution. |

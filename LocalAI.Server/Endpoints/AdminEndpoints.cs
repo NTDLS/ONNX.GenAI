@@ -1,3 +1,6 @@
+using LocalAI.Core.Formats;
+using LocalAI.Core.Inference;
+using LocalAI.Core.Tools;
 using LocalAI.Server.Data.Models;
 using LocalAI.Server.Data.Repositories;
 using LocalAI.Server.Inference;
@@ -90,7 +93,19 @@ namespace LocalAI.Server.Endpoints
                     Info = OpenAiEndpoints.ToModelInfo(o, locator, manager)
                 })));
 
-            api.MapPut("/models/{**id}", async (string id, HttpContext http, ModelProfileRepository profiles) =>
+            api.MapGet("/formats", (FormatRegistry formats) => Json(new
+            {
+                ChatFormats = formats.ChatTemplateNames.Order(StringComparer.OrdinalIgnoreCase),
+                ToolFormats = formats.ToolSyntaxNames.Order(StringComparer.OrdinalIgnoreCase).Prepend(FormatRegistry.NoTools),
+                Families = formats.Families.Select(o => new
+                {
+                    o.Name,
+                    ChatFormats = o.ChatTemplates.Select(t => t.Name),
+                    ToolFormats = o.ToolSyntaxes.Select(t => t.Name)
+                })
+            }));
+
+            api.MapPut("/models/{**id}", async (string id, HttpContext http, ModelProfileRepository profiles, FormatRegistry formats) =>
             {
                 var (profile, error) = await OpenAiEndpoints.ReadAsync<ModelProfile>(http);
                 if (error != null) return error;
@@ -98,6 +113,13 @@ namespace LocalAI.Server.Endpoints
                 if (existing == null) return NotFound("model", id);
                 if (profile!.ContextLength < 512) return OpenAiEndpoints.Error(400, "context_length must be at least 512.", param: "context_length");
                 if (profile.DefaultMaxTokens < 1) return OpenAiEndpoints.Error(400, "default_max_tokens must be at least 1.", param: "default_max_tokens");
+                if (!formats.TryGetChatTemplate(profile.ChatFormat, out var template))
+                    return OpenAiEndpoints.Error(400, $"chat_format must be one of: {string.Join(", ", formats.ChatTemplateNames)}.", param: "chat_format");
+                if (!formats.TryGetToolSyntax(profile.ToolFormat, out var syntax))
+                    return OpenAiEndpoints.Error(400, $"tool_format must be None or one of: {string.Join(", ", formats.ToolSyntaxNames)}.", param: "tool_format");
+                //Store the registered spelling.
+                profile.ChatFormat = template.Name;
+                profile.ToolFormat = syntax?.Name ?? FormatRegistry.NoTools;
                 profile.Id = existing.Id;
                 if (string.IsNullOrWhiteSpace(profile.Path)) profile.Path = existing.Path;
                 if (string.IsNullOrWhiteSpace(profile.DisplayName)) profile.DisplayName = existing.DisplayName;

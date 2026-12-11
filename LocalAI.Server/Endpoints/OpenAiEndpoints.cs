@@ -1,3 +1,5 @@
+using LocalAI.Core.Chat;
+using LocalAI.Core.Inference;
 using LocalAI.Server.Data.Models;
 using LocalAI.Server.Data.Repositories;
 using LocalAI.Server.Inference;
@@ -61,7 +63,7 @@ namespace LocalAI.Server.Endpoints
 
         public static ModelInfo ToModelInfo(ModelProfile profile, ModelLocator locator, ModelManager manager)
         {
-            var problem = locator.CheckAvailability(profile);
+            var problem = locator.CheckAvailability(profile.Path, profile.Variant);
             return new ModelInfo
             {
                 Id = profile.Id,
@@ -70,7 +72,7 @@ namespace LocalAI.Server.Endpoints
                 ContextLength = profile.ContextLength,
                 DefaultMaxTokens = profile.DefaultMaxTokens,
                 Reasoning = profile.ReasoningMode.ToString().ToLowerInvariant(),
-                SupportsTools = profile.ToolFormat != ToolFormat.None,
+                SupportsTools = profile.SupportsTools(),
                 Available = problem == null,
                 Loaded = manager.IsLoaded(profile.Id),
                 Status = problem ?? "ready",

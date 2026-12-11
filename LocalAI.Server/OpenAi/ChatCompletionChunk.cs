@@ -1,3 +1,4 @@
+using LocalAI.Core.Chat;
 using System.Text.Json.Serialization;
 
 namespace LocalAI.Server.OpenAi

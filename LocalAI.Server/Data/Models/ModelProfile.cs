@@ -1,3 +1,5 @@
+using LocalAI.Core;
+
 namespace LocalAI.Server.Data.Models
 {
     /// <summary>
@@ -15,9 +17,11 @@ namespace LocalAI.Server.Data.Models
         /// When empty the best CPU variant is found automatically.
         /// </summary>
         public string? Variant { get; set; }
-        public ChatFormat ChatFormat { get; set; }
+        /// <summary>The name of the prompt format (registered by a model family library, e.g. "ChatML").</summary>
+        public string ChatFormat { get; set; } = string.Empty;
         public ReasoningMode ReasoningMode { get; set; }
-        public ToolFormat ToolFormat { get; set; }
+        /// <summary>The name of the tool syntax (e.g. "Hermes"), or "None" when the model was not trained to call tools.</summary>
+        public string ToolFormat { get; set; } = "None";
         /// <summary>The context window (prompt + completion tokens) that is allowed.</summary>
         public int ContextLength { get; set; }
         public int DefaultMaxTokens { get; set; }

@@ -1,3 +1,5 @@
+using LocalAI.Core.Formats;
+using LocalAI.Core.Inference;
 using LocalAI.Server.Data.Models;
 using LocalAI.Server.Data.Repositories;
 
@@ -7,7 +9,7 @@ namespace LocalAI.Server.Inference
     /// Loads models on demand and keeps at most <c>MaxLoadedModels</c> of them in memory (least recently used are unloaded).
     /// </summary>
     public sealed class ModelManager(ModelProfileRepository profiles, SettingRepository settings, ModelLocator locator,
-        ILogger<ModelManager> logger) : IDisposable
+        FormatRegistry formats, ILogger<ModelManager> logger) : IDisposable
     {
         private readonly SemaphoreSlim _lock = new(1, 1);
         private readonly Dictionary<string, LoadedModel> _loaded = new(StringComparer.OrdinalIgnoreCase);
@@ -29,7 +31,7 @@ namespace LocalAI.Server.Inference
             try
             {
                 var model = await Task.Run(() => GetOrLoad(profile), cancellationToken);
-                return new ModelLease(model, () => _lock.Release());
+                return new ModelLease(model, profile, () => _lock.Release());
             }
             catch
             {
@@ -63,7 +65,8 @@ namespace LocalAI.Server.Inference
         //Called while holding _lock.
         private LoadedModel GetOrLoad(ModelProfile profile)
         {
-            var key = $"{profile.Path}|{profile.Variant}";
+            var definition = profile.ToDefinition(formats);
+            var key = LoadedModel.KeyOf(definition);
 
             lock (_loaded)
             {
@@ -71,7 +74,7 @@ namespace LocalAI.Server.Inference
                 {
                     if (existing.LocationKey == key)
                     {
-                        existing.Profile = profile; //Settings may have been edited.
+                        existing.Definition = definition; //Settings may have been edited.
                         return existing;
                     }
                     _loaded.Remove(profile.Id);
@@ -82,20 +85,20 @@ namespace LocalAI.Server.Inference
                 while (_loaded.Count >= maxLoaded)
                 {
                     var oldest = _loaded.Values.OrderBy(o => o.LastUsedUtc).First();
-                    _loaded.Remove(oldest.Profile.Id);
+                    _loaded.Remove(oldest.Definition.Id);
                     oldest.Dispose();
-                    logger.LogInformation("Unloaded {Model} to make room.", oldest.Profile.Id);
+                    logger.LogInformation("Unloaded {Model} to make room.", oldest.Definition.Id);
                 }
             }
 
-            string? problem = locator.CheckAvailability(profile);
+            string? problem = locator.CheckAvailability(definition);
             if (problem != null) throw new ModelUnavailableException($"The model '{profile.Id}' is not available: {problem}");
 
-            var resolved = locator.Resolve(profile);
+            var resolved = locator.Resolve(definition);
             logger.LogInformation("Loading {Model} from {Directory}...", profile.Id, resolved.ConfigDirectory);
             //0 lets ONNX Runtime decide (one thread per physical core).
             int intraOpThreads = Math.Max(0, settings.GetInt("IntraOpThreads", 0));
-            var model = new LoadedModel(profile, resolved, key, intraOpThreads);
+            var model = new LoadedModel(definition, resolved, intraOpThreads);
             logger.LogInformation("Loaded {Model} in {Seconds:n1}s.", profile.Id, model.LoadTime.TotalSeconds);
 
             lock (_loaded)
