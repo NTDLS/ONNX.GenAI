@@ -63,6 +63,7 @@
         for (const { profile, info } of state.models) {
             if (!profile.is_enabled) continue;
             const option = new Option(`${profile.display_name}${info.available ? "" : " (unavailable)"}`, profile.id);
+            if (profile.description) option.title = profile.description;
             select.add(option);
         }
         if (previous && [...select.options].some(o => o.value === previous)) select.value = previous;
@@ -774,6 +775,7 @@
             const p = model.profile;
             const fields = [
                 ["display_name", "Display name", "text"],
+                ["description", "Description (what the model is for)", "textarea"],
                 ["path", "Folder", "text"],
                 ["variant", "Variant (sub folder with genai_config.json, or onnx file; empty = automatic)", "text"],
                 ["chat_format", "Prompt format", state.formats.chat_formats],
@@ -805,6 +807,10 @@
                         input.add(new Option(text, value));
                     }
                     input.value = p[key] == null ? "" : String(p[key]);
+                } else if (type === "textarea") {
+                    input = document.createElement("textarea");
+                    input.rows = 3;
+                    input.value = p[key] ?? "";
                 } else {
                     input = document.createElement("input");
                     input.type = type;
@@ -839,7 +845,7 @@
                 if (input.type === "checkbox") body[key] = input.checked;
                 else if (input.type === "number") body[key] = Number(input.value);
                 else if (key.endsWith("_id")) body[key] = input.value === "" ? null : Number(input.value);
-                else body[key] = input.value === "" && key === "variant" ? null : input.value;
+                else body[key] = input.value === "" && (key === "variant" || key === "description") ? null : input.value;
             }
             try {
                 await api("PUT", `/api/models/${encodeURIComponent(this.modelId)}`, body);

@@ -2,6 +2,7 @@ UPDATE
 	ModelProfile
 SET
 	DisplayName = @DisplayName,
+	Description = @Description,
 	Path = @Path,
 	Variant = @Variant,
 	ChatFormat = @ChatFormat,

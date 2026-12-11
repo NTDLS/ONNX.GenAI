@@ -10,6 +10,8 @@ namespace LocalAI.Server.Data.Models
         /// <summary>The model id used in the API (the "model" field of a request).</summary>
         public string Id { get; set; } = string.Empty;
         public string DisplayName { get; set; } = string.Empty;
+        /// <summary>A short note on what the model is for.</summary>
+        public string? Description { get; set; }
         /// <summary>The folder the model was downloaded to.</summary>
         public string Path { get; set; } = string.Empty;
         /// <summary>

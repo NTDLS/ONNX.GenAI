@@ -8,6 +8,7 @@ namespace LocalAI.Server.OpenAi
         public string OwnedBy { get; set; } = "local";
         //Extensions.
         public string? DisplayName { get; set; }
+        public string? Description { get; set; }
         public int ContextLength { get; set; }
         public int DefaultMaxTokens { get; set; }
         public string Reasoning { get; set; } = "none";

@@ -89,17 +89,20 @@ All models, their paths and their settings are rows in the `ModelProfile` table,
 | `llama-3.2-1b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-1B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
 | `llama-3.2-3b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-3B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
 | `gemma-3-1b-it` | `C:\AIModels\onnx-community\gemma-3-1b-it-ONNX` | `onnx\model_q4.onnx` (generated config) | – | – |
+| `gemma-3-270m-it` | `C:\AIModels\onnx-community\gemma-3-270m-it-ONNX` | `onnx\model_q4.onnx` (generated config) | – | – |
 | `smollm-135m` | `C:\AIModels\HuggingFaceTB\SmolLM-135M` | `onnx\model_int8.onnx` (generated config) | – | – |
+| `smollm-1.7b` | `C:\AIModels\HuggingFaceTB\SmolLM-1.7B` | `onnx\model_q4.onnx` (generated config) | – | – |
 | `smollm-1.7b-instruct` | `C:\AIModels\HuggingFaceTB\SmolLM-1.7B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | – |
 | `smollm2-135m-instruct` | `C:\AIModels\HuggingFaceTB\SmolLM2-135M-Instruct` | `onnx\model_int8.onnx` (generated config) | – | – |
+| `smollm2-360m-instruct` | `C:\AIModels\HuggingFaceTB\SmolLM2-360M-Instruct` | `onnx\model_int8.onnx` (generated config) | – | – |
 | `smollm2-1.7b-instruct` | `C:\AIModels\HuggingFaceTB\SmolLM2-1.7B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | SmolLM2 |
 | `smollm3-3b` | `C:\AIModels\HuggingFaceTB\SmolLM3-3B-ONNX` | `onnx\model_q4.onnx` (generated config) | toggle | SmolLM3 |
 
 Only these variants are kept on disk; the GPU, NPU and other precision builds were deleted.
 
 * Folders published for ONNX Runtime GenAI are used as they are; the best CPU build is picked when `Variant` is empty.
-* `smollm-135m` is a base model: it continues text instead of following instructions. The 135M models use their int8
-  build, which at that size is both smaller and more accurate than q4.
+* `smollm-135m` and `smollm-1.7b` are base models: they continue text instead of following instructions. The 135M and
+  360M models use their int8 build, which at that size is both smaller and more accurate than q4.
 * The Qwen2.5, Qwen3-4B-Instruct-2507, Llama 3.2, Gemma 3 and SmolLM folders are transformers.js exports without a `genai_config.json`. One is
   generated from the Hugging Face `config.json` into `App_Data\Prepared\<id>` next to hard links of the model files
   (all of its weight files, e.g. `model_q4.onnx_data` and `model_q4.onnx_data_1`), so the download folders are never changed.

@@ -19,6 +19,7 @@ namespace LocalAI.Server.Data.Repositories
             {
                 profile.Id,
                 profile.DisplayName,
+                profile.Description,
                 profile.Path,
                 profile.Variant,
                 profile.ChatFormat,

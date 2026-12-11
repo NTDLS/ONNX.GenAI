@@ -69,6 +69,7 @@ namespace LocalAI.Server.Endpoints
                 Id = profile.Id,
                 Created = 0,
                 DisplayName = profile.DisplayName,
+                Description = profile.Description,
                 ContextLength = profile.ContextLength,
                 DefaultMaxTokens = profile.DefaultMaxTokens,
                 Reasoning = profile.ReasoningMode.ToString().ToLowerInvariant(),
