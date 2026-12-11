@@ -19,6 +19,8 @@ namespace LocalAI.Core.Inference
         private bool _inside;
         private bool _candidate;
         private bool _contentStarted;
+        //Whether the current call began with the start tag (a prefill for formats without tags does not).
+        private bool _tagged = true;
 
         public List<ToolCall> Calls { get; } = [];
 
@@ -33,7 +35,8 @@ namespace LocalAI.Core.Inference
             if (prefill != null)
             {
                 _inside = true;
-                _pending.Append(prefill.StartsWith(_start, StringComparison.Ordinal) ? prefill[_start.Length..] : prefill);
+                _tagged = prefill.StartsWith(_start, StringComparison.Ordinal);
+                _pending.Append(_tagged ? prefill[_start.Length..] : prefill);
             }
         }
 
@@ -55,6 +58,7 @@ namespace LocalAI.Core.Inference
                     _candidate = false;
                     content.Append(buffer[..tagged]);
                     _inside = true;
+                    _tagged = true;
                     Reset(buffer[(tagged + _start.Length)..]);
                     continue;
                 }
@@ -77,6 +81,7 @@ namespace LocalAI.Core.Inference
                     {
                         content.Append(buffer[..start]);
                         _inside = true;
+                        _tagged = true;
                         Reset(buffer[(start + _start.Length)..]);
                         continue;
                     }
@@ -98,7 +103,7 @@ namespace LocalAI.Core.Inference
                 }
                 else
                 {
-                    content.Append(_start).Append(body).Append(_end);
+                    content.Append(_tagged ? _start : string.Empty).Append(body).Append(_end);
                 }
                 _inside = false;
                 Reset(buffer[(end + _end.Length)..]);
@@ -138,7 +143,7 @@ namespace LocalAI.Core.Inference
                 Calls.AddRange(parsed);
                 return (string.Empty, parsed);
             }
-            return (_start + buffer, []);
+            return ((_tagged ? _start : string.Empty) + buffer, []);
         }
 
         private void Reset(string text)
