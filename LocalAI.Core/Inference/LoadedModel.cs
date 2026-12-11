@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 
 namespace LocalAI.Core.Inference
 {
@@ -10,6 +11,8 @@ namespace LocalAI.Core.Inference
     {
         private ModelDefinition _definition;
         private readonly bool _tokenizerAddsBos;
+        //The character the tokenizer stands in for a space (SentencePiece's "▁"), when its decoder turns it back into one.
+        private readonly string? _spaceMarker;
 
         public ResolvedModel Resolved { get; }
         public Model Model { get; }
@@ -44,6 +47,7 @@ namespace LocalAI.Core.Inference
             Tokenizer = new Tokenizer(Model);
             EosTokenIds = [.. Tokenizer.GetEosTokenIds().ToArray()];
             _tokenizerAddsBos = TokenizerAddsBos();
+            _spaceMarker = FindSpaceMarker(resolved.ConfigDirectory);
             _definition = definition;
             MarkerTokens = FindMarkerTokens(definition);
             LoadTime = stopwatch.Elapsed;
@@ -82,6 +86,37 @@ namespace LocalAI.Core.Inference
         /// Encodes a prompt made by <see cref="Formats.PromptBuilder"/>, with the BOS token the model expects.
         /// </summary>
         public Sequences EncodePrompt(string prompt) => Tokenizer.Encode(BosText + prompt);
+
+        /// <summary>
+        /// Text decoded from tokens, finished the way the tokenizer's own decoder would. ONNX Runtime only turns a space marker
+        /// at the start of a token back into a space, so tokens made of several (runs of spaces, as Gemma has) kept them.
+        /// </summary>
+        public string FinishDecoded(string text)
+            => _spaceMarker != null && text.Contains(_spaceMarker, StringComparison.Ordinal) ? text.Replace(_spaceMarker, " ") : text;
+
+        /// <summary>
+        /// The space marker that tokenizer.json's decoder replaces with a space ("Replace" decoder, alone or in a sequence).
+        /// </summary>
+        private static string? FindSpaceMarker(string directory)
+        {
+            var path = System.IO.Path.Combine(directory, "tokenizer.json");
+            if (!File.Exists(path)) return null;
+            try
+            {
+                var decoder = JsonNode.Parse(File.ReadAllText(path))?["decoder"];
+                var decoders = decoder?["type"]?.GetValue<string>() == "Sequence" && decoder["decoders"] is JsonArray list ? list.ToArray() : [decoder];
+                foreach (var item in decoders)
+                {
+                    if (item?["type"]?.GetValue<string>() != "Replace" || item["content"]?.GetValue<string>() != " ") continue;
+                    if (item["pattern"]?["String"]?.GetValue<string>() is { Length: > 0 } marker) return marker;
+                }
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+            {
+                //An unreadable tokenizer.json only means the decoded text is used as it is.
+            }
+            return null;
+        }
 
         /// <summary>
         /// Tokens that stand for tags the parsers look for (thinking and tool calls). Some tokenizers mark them as

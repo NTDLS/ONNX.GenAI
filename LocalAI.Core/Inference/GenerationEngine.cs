@@ -244,7 +244,7 @@ namespace LocalAI.Core.Inference
                     break;
                 }
 
-                var text = model.MarkerTokens.TryGetValue(token, out var marker) ? marker : stream.Decode(token);
+                var text = model.MarkerTokens.TryGetValue(token, out var marker) ? marker : model.FinishDecoded(stream.Decode(token));
                 if (text.Length > 0 && !onText(text))
                 {
                     stats.FinishReason = "stop";
