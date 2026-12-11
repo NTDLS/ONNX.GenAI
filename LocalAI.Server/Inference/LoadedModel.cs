@@ -39,8 +39,34 @@ namespace LocalAI.Server.Inference
             Tokenizer = new Tokenizer(Model);
             EosTokenIds = [.. Tokenizer.GetEosTokenIds().ToArray()];
             MarkerTokens = FindMarkerTokens();
+            _tokenizerAddsBos = TokenizerAddsBos();
             LoadTime = stopwatch.Elapsed;
         }
+
+        private readonly bool _tokenizerAddsBos;
+
+        /// <summary>
+        /// Llama 3 and Gemma prompts start with a BOS token. Some tokenizers add it while encoding and some do not,
+        /// so the text is added only when the tokenizer will not add it (one BOS, never two or none).
+        /// </summary>
+        public string BosText => _tokenizerAddsBos ? string.Empty : Profile.ChatFormat switch
+        {
+            ChatFormat.Llama3 => "<|begin_of_text|>",
+            ChatFormat.Gemma => "<bos>",
+            _ => string.Empty
+        };
+
+        private bool TokenizerAddsBos()
+        {
+            using var sequences = Tokenizer.Encode("Hi");
+            var ids = sequences[0];
+            return ids.Length > 0 && ids[0] == Tokenizer.GetBosTokenId();
+        }
+
+        /// <summary>
+        /// Encodes a prompt made by <see cref="ChatFormatter"/>, with the BOS token the model expects.
+        /// </summary>
+        public Sequences EncodePrompt(string prompt) => Tokenizer.Encode(BosText + prompt);
 
         /// <summary>
         /// Tokens that stand for tags the server parses (thinking and tool calls). Some tokenizers mark them as
@@ -49,7 +75,7 @@ namespace LocalAI.Server.Inference
         public Dictionary<int, string> MarkerTokens { get; }
 
         private static readonly string[] Markers =
-            ["<think>", "</think>", "<tool_call>", "</tool_call>", "<|tool_call|>", "<|/tool_call|>"];
+            ["<think>", "</think>", "<tool_call>", "</tool_call>", "<|tool_call|>", "<|/tool_call|>", "<|python_tag|>"];
 
         private Dictionary<int, string> FindMarkerTokens()
         {
@@ -67,6 +93,13 @@ namespace LocalAI.Server.Inference
         public int CountTokens(string text)
         {
             using var sequences = Tokenizer.Encode(text);
+            return sequences[0].Length;
+        }
+
+        /// <summary>The number of tokens of a prompt made by <see cref="ChatFormatter"/>, BOS included.</summary>
+        public int CountPromptTokens(string prompt)
+        {
+            using var sequences = EncodePrompt(prompt);
             return sequences[0].Length;
         }
 

@@ -67,6 +67,16 @@ namespace LocalAI.Server.Inference
                     {
                         return $"The external weights '{Path.GetFileName(data.Path)}' are missing (still downloading?).";
                     }
+                    //Large exports split their weights into numbered files (model_q4.onnx_data, model_q4.onnx_data_1, ...).
+                    int parts = ExpectedDataParts(root, onnxFile);
+                    for (int part = 1; part < parts; part++)
+                    {
+                        var path = $"{onnxFile}_data_{part}";
+                        if (!File.Exists(path))
+                        {
+                            return $"The external weights '{Path.GetFileName(path)}' are missing (still downloading?).";
+                        }
+                    }
                     return null;
                 }
 
@@ -176,6 +186,43 @@ namespace LocalAI.Server.Inference
         }
 
         /// <summary>
+        /// How many weight files a transformers.js export uses, from "use_external_data_format" in config.json
+        /// (a count, or true for one); 0 when it does not say.
+        /// </summary>
+        private static int ExpectedDataParts(string root, string onnxFile)
+        {
+            try
+            {
+                var hf = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "config.json")));
+                var node = hf?["transformers.js_config"]?["use_external_data_format"]?[Path.GetFileName(onnxFile)];
+                return node?.GetValueKind() switch
+                {
+                    JsonValueKind.Number => node.GetValue<int>(),
+                    JsonValueKind.True => 1,
+                    _ => 0
+                };
+            }
+            catch (JsonException)
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// The external weight files of an .onnx file: name.onnx_data, name.onnx_data_1, ... or name.onnx.data.
+        /// </summary>
+        private static IEnumerable<string> ExternalDataFiles(string onnxFile)
+        {
+            var name = Path.GetFileName(onnxFile);
+            return Directory.EnumerateFiles(Path.GetDirectoryName(onnxFile)!, name + "*")
+                .Where(o =>
+                {
+                    var suffix = Path.GetFileName(o)[name.Length..];
+                    return suffix is "_data" or ".data" || (suffix.StartsWith("_data_", StringComparison.Ordinal) && suffix[6..].All(char.IsDigit));
+                });
+        }
+
+        /// <summary>
         /// Builds a folder with a generated genai_config.json and hard links to the model and tokenizer files.
         /// </summary>
         private ResolvedModel Prepare(ModelProfile profile, string onnxFile)
@@ -184,8 +231,7 @@ namespace LocalAI.Server.Inference
             Directory.CreateDirectory(target);
 
             var files = new List<string> { onnxFile };
-            var data = ExternalDataFile(onnxFile);
-            if (File.Exists(data.Path)) files.Add(data.Path);
+            files.AddRange(ExternalDataFiles(onnxFile));
             files.AddRange(TokenizerFiles.Select(o => Path.Combine(profile.Path, o)).Where(File.Exists));
 
             foreach (var source in files)

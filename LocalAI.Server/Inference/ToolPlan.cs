@@ -27,13 +27,22 @@ namespace LocalAI.Server.Inference
             if (ForcedName != null)
             {
                 var name = JsonSerializer.Serialize(ForcedName);
-                return Format == ToolFormat.Phi4
-                    ? $"{StartTag}[{{\"name\": {name}, \"arguments\": "
-                    : $"{StartTag}\n{{\"name\": {name}, \"arguments\": ";
+                return Format switch
+                {
+                    ToolFormat.Phi4 => $"{StartTag}[{{\"name\": {name}, \"arguments\": ",
+                    //Llama 3 writes calls without a tag.
+                    ToolFormat.Llama3 => $"{{\"name\": {name}, \"parameters\": ",
+                    _ => $"{StartTag}\n{{\"name\": {name}, \"arguments\": "
+                };
             }
             if (Required)
             {
-                return Format == ToolFormat.Phi4 ? StartTag : $"{StartTag}\n";
+                return Format switch
+                {
+                    ToolFormat.Phi4 => StartTag,
+                    ToolFormat.Llama3 => "{\"name\": \"",
+                    _ => $"{StartTag}\n"
+                };
             }
             return null;
         }

@@ -37,11 +37,17 @@ All models, their paths and their settings are rows in the `ModelProfile` table,
 | `qwen2.5-1.5b-instruct` | `C:\AIModels\onnx-community\Qwen2.5-1.5B-Instruct` | `onnx\model_q4.onnx` (generated config) | – | Hermes |
 | `qwen3-0.6b` | `C:\AIModels\onnx-community\Qwen3-0.6B-ONNX` | automatic (CPU int4) | toggle | Hermes |
 | `qwen3-1.7b` | `C:\AIModels\onnx-community\Qwen3-1.7B-ONNX` | automatic (CPU int4) | toggle | Hermes |
+| `llama-3.2-1b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-1B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
+| `llama-3.2-3b-instruct` | `C:\AIModels\onnx-community\Llama-3.2-3B-Instruct-ONNX` | `onnx\model_q4.onnx` (generated config) | – | Llama 3 |
+| `gemma-3-1b-it` | `C:\AIModels\onnx-community\gemma-3-1b-it-ONNX` | `onnx\model_q4.onnx` (generated config) | – | – |
 
 * Folders published for ONNX Runtime GenAI are used as they are; the best CPU build is picked when `Variant` is empty.
-* The Qwen2.5 folders are transformers.js exports without a `genai_config.json`. One is generated from the
-  Hugging Face `config.json` into `App_Data\Prepared\<id>` next to hard links of the model files, so the download
-  folders are never changed.
+* The Qwen2.5, Llama 3.2 and Gemma 3 folders are transformers.js exports without a `genai_config.json`. One is
+  generated from the Hugging Face `config.json` into `App_Data\Prepared\<id>` next to hard links of the model files
+  (all of its weight files, e.g. `model_q4.onnx_data` and `model_q4.onnx_data_1`), so the download folders are never changed.
+* Prompt formats: `ChatML` (Qwen), `Phi3`, `Phi4`, `Llama3` (a system turn with the knowledge cut-off and today's date,
+  as in Meta's template) and `Gemma` (no system role: the system prompt starts the first user message). The BOS token
+  these last two need is added only when the tokenizer does not add it itself.
 * Each model's prompt format, reasoning mode, tool format, context length, default max tokens, sampling defaults,
   default system prompt and compaction prompt can be edited on the chat page (**Prompts, models & settings… → Models**)
   or with `PUT /api/models/{id}`.
@@ -83,7 +89,8 @@ freely, and only the answer after the reasoning is constrained. JSON mode is ign
 
 **Tools.** OpenAI-style `tools` / `tool_choice` (`auto`, `required`, `none` or a named function). Calls come back as
 `message.tool_calls` with `finish_reason: "tool_calls"`; send results back as `{"role": "tool", "tool_call_id": …}`.
-Supported by the Qwen models (Hermes `<tool_call>` format) and Phi-4-mini-instruct (`<|tool_call|>` format); other models
+Supported by the Qwen models (Hermes `<tool_call>` format), Phi-4-mini-instruct (`<|tool_call|>` format) and Llama 3.2
+(tools in the first user message, calls as bare `{"name", "parameters"}` JSON, results in the `ipython` role); other models
 return a 400 when given tools.
 
 **Built-in file tools.** `builtin_tools: true` adds `read_file`, `write_file`, `list_files`, `find_files` and `grep` to the

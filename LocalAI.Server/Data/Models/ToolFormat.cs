@@ -10,6 +10,8 @@ namespace LocalAI.Server.Data.Models
         /// <summary>Tools in a &lt;tools&gt; block of the system prompt, calls in &lt;tool_call&gt; tags (Qwen2.5, Qwen3).</summary>
         Hermes,
         /// <summary>Tools in &lt;|tool|&gt; of the system prompt, calls in &lt;|tool_call|&gt; tags (Phi-4-mini).</summary>
-        Phi4
+        Phi4,
+        /// <summary>Tools in the first user message, calls as bare {"name", "parameters"} JSON, results in the ipython role (Llama 3.x).</summary>
+        Llama3
     }
 }

@@ -11,8 +11,26 @@ namespace LocalAI.Server.Inference
     /// </summary>
     public static class ToolSyntax
     {
-        public static string StartTag(ToolFormat format) => format == ToolFormat.Phi4 ? "<|tool_call|>" : "<tool_call>";
-        public static string EndTag(ToolFormat format) => format == ToolFormat.Phi4 ? "<|/tool_call|>" : "</tool_call>";
+        /// <summary>
+        /// The tag before a call. Llama 3 writes custom tool calls as bare JSON (recognized without a tag); the
+        /// python tag only appears when it decides to use its built-in ipython environment.
+        /// </summary>
+        public static string StartTag(ToolFormat format) => format switch
+        {
+            ToolFormat.Phi4 => "<|tool_call|>",
+            ToolFormat.Llama3 => "<|python_tag|>",
+            _ => "<tool_call>"
+        };
+
+        /// <summary>The tag after a call. Llama 3 ends a call by ending its turn.</summary>
+        public static string EndTag(ToolFormat format) => format switch
+        {
+            ToolFormat.Phi4 => "<|/tool_call|>",
+            ToolFormat.Llama3 => "<|eom_id|>",
+            _ => "</tool_call>"
+        };
+
+        private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, IndentSize = 4, NewLine = "\n" };
 
         /// <summary>
         /// The text added to the system prompt that describes the tools.
@@ -34,28 +52,44 @@ namespace LocalAI.Server.Inference
                 return $"<|tool|>{list.ToJsonString()}<|/tool|>";
             }
 
+            if (format == ToolFormat.Llama3)
+            {
+                //Placed at the start of the first user message, as in Llama 3's own chat template.
+                var llama = new StringBuilder();
+                llama.Append("Given the following functions, please respond with a JSON for a function call ");
+                llama.Append("with its proper arguments that best answers the given prompt.\n\n");
+                llama.Append("Respond in the format {\"name\": function name, \"parameters\": dictionary of argument name and its value}.");
+                llama.Append("Do not use variables.\n\n");
+                foreach (var tool in tools)
+                {
+                    llama.Append(FunctionNode(tool).ToJsonString(Indented)).Append("\n\n");
+                }
+                return llama.ToString();
+            }
+
             var text = new StringBuilder();
             text.Append("# Tools\n\nYou may call one or more functions to assist with the user query.\n\n");
             text.Append("You are provided with function signatures within <tools></tools> XML tags:\n<tools>");
             foreach (var tool in tools)
             {
-                var node = new JsonObject
-                {
-                    ["type"] = "function",
-                    ["function"] = new JsonObject
-                    {
-                        ["name"] = tool.Function.Name,
-                        ["description"] = tool.Function.Description ?? string.Empty,
-                        ["parameters"] = ParametersNode(tool.Function)
-                    }
-                };
-                text.Append('\n').Append(node.ToJsonString());
+                text.Append('\n').Append(FunctionNode(tool).ToJsonString());
             }
             text.Append("\n</tools>\n\n");
             text.Append("For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n");
             text.Append("<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>");
             return text.ToString();
         }
+
+        private static JsonObject FunctionNode(ToolDefinition tool) => new()
+        {
+            ["type"] = "function",
+            ["function"] = new JsonObject
+            {
+                ["name"] = tool.Function.Name,
+                ["description"] = tool.Function.Description ?? string.Empty,
+                ["parameters"] = ParametersNode(tool.Function)
+            }
+        };
 
         /// <summary>
         /// Phi-4-mini was trained with flat parameter descriptions ({"city": {"description": ..., "type": "str"}})
@@ -129,11 +163,61 @@ namespace LocalAI.Server.Inference
                 return $"<|tool_call|>{list.ToJsonString()}<|/tool_call|>";
             }
 
+            if (format == ToolFormat.Llama3)
+            {
+                return string.Join("\n", calls.Select(call =>
+                    $"{{\"name\": {JsonSerializer.Serialize(call.Function.Name)}, \"parameters\": {SpacedJson(ArgumentsNode(call.Function.Arguments))}}}"));
+            }
+
             return string.Join("\n", calls.Select(call =>
             {
                 var node = new JsonObject { ["name"] = call.Function.Name, ["arguments"] = ArgumentsNode(call.Function.Arguments) };
                 return $"<tool_call>\n{node.ToJsonString()}\n</tool_call>";
             }));
+        }
+
+        /// <summary>
+        /// JSON with a space after each colon and comma, the way Llama 3's chat template (Python's json.dumps) writes it.
+        /// </summary>
+        private static string SpacedJson(JsonNode? node)
+        {
+            var text = new StringBuilder();
+            Write(node);
+            return text.ToString();
+
+            void Write(JsonNode? value)
+            {
+                switch (value)
+                {
+                    case JsonObject obj:
+                        text.Append('{');
+                        bool first = true;
+                        foreach (var (key, item) in obj)
+                        {
+                            if (!first) text.Append(", ");
+                            first = false;
+                            text.Append(JsonSerializer.Serialize(key)).Append(": ");
+                            Write(item);
+                        }
+                        text.Append('}');
+                        break;
+                    case JsonArray array:
+                        text.Append('[');
+                        for (int i = 0; i < array.Count; i++)
+                        {
+                            if (i > 0) text.Append(", ");
+                            Write(array[i]);
+                        }
+                        text.Append(']');
+                        break;
+                    case null:
+                        text.Append("null");
+                        break;
+                    default:
+                        text.Append(value.ToJsonString());
+                        break;
+                }
+            }
         }
 
         private static JsonNode? ArgumentsNode(string? arguments)

@@ -106,7 +106,7 @@ namespace LocalAI.Server.Inference
             fitted = AddJsonInstruction(fitted, jsonSchema, request.ResponseFormat);
             var prompt = ChatFormatter.Format(profile.ChatFormat, fitted, disableThinking: DisableThinkingPrefill(profile, thinking),
                 tools, profile.ToolFormat);
-            int promptTokens = model.CountTokens(prompt);
+            int promptTokens = model.CountPromptTokens(prompt);
             int available = profile.ContextLength - promptTokens;
             if (available < 1)
             {
@@ -202,7 +202,7 @@ namespace LocalAI.Server.Inference
         /// Counts the tokens of the prompt that would be sent for these messages.
         /// </summary>
         public static int CountPromptTokens(LoadedModel model, IReadOnlyList<ChatMessage> messages, bool thinking, ToolPlan? tools = null)
-            => model.CountTokens(ChatFormatter.Format(model.Profile.ChatFormat, messages,
+            => model.CountPromptTokens(ChatFormatter.Format(model.Profile.ChatFormat, messages,
                 disableThinking: DisableThinkingPrefill(model.Profile, thinking), tools, model.Profile.ToolFormat));
 
         /// <summary>

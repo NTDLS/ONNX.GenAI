@@ -157,7 +157,7 @@ namespace LocalAI.Server.Inference
         private GenerationStats RunRaw(LoadedModel model, string prompt, GenerationSettings settings, string? jsonSchema,
             GenerationStats stats, CancellationToken cancellationToken, Func<string, bool> onText)
         {
-            using var sequences = model.Tokenizer.Encode(prompt);
+            using var sequences = model.EncodePrompt(prompt);
             int promptTokens = sequences[0].Length;
             stats.PromptTokens = promptTokens;
             stats.CompletionTokens = 0;

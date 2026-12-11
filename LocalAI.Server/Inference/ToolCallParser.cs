@@ -32,7 +32,7 @@ namespace LocalAI.Server.Inference
             if (prefill != null)
             {
                 _inside = true;
-                _pending.Append(prefill[_start.Length..]);
+                _pending.Append(prefill.StartsWith(_start, StringComparison.Ordinal) ? prefill[_start.Length..] : prefill);
             }
         }
 
