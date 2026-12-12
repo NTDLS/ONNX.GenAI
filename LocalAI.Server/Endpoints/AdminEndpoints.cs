@@ -185,7 +185,7 @@ namespace LocalAI.Server.Endpoints
                     { ValueKind: System.Text.Json.JsonValueKind.String } text => text.GetString(),
                     { } value => value.GetRawText()
                 };
-                return Json(tools.Execute(request.Name, arguments));
+                return Json(tools.Execute(request.Name, arguments, request.Workspace));
             });
 
             #endregion
@@ -196,6 +196,8 @@ namespace LocalAI.Server.Endpoints
             public string Name { get; set; } = string.Empty;
             /// <summary>A JSON object, or a string holding one (as in a tool call).</summary>
             public System.Text.Json.JsonElement? Arguments { get; set; }
+            /// <summary>The chat's workspace folder, where relative paths start; empty uses App_Data\Workspace.</summary>
+            public string? Workspace { get; set; }
         }
 
         private static IResult Json(object value) => Results.Json(value, ApiJson.Options);

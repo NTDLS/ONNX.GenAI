@@ -50,10 +50,10 @@ namespace LocalAI.Server
             builder.Services.AddSingleton(sp =>
             {
                 var settings = sp.GetRequiredService<SettingRepository>();
-                var defaultRoot = Path.Combine(dataDirectory, "Workspace");
                 return new BuiltInTools(() => new BuiltInToolOptions
                 {
-                    Root = settings.Get("ToolWorkspaceRoot") is { Length: > 0 } root && !string.IsNullOrWhiteSpace(root) ? root : defaultRoot,
+                    //The default workspace; each chat can name its own when it runs a tool.
+                    Root = Path.Combine(dataDirectory, "Workspace"),
                     MaxReadBytes = settings.GetInt("ToolMaxReadBytes", 65536),
                     MaxResults = settings.GetInt("ToolMaxResults", 200)
                 }, sp.GetRequiredService<ILogger<BuiltInTools>>());

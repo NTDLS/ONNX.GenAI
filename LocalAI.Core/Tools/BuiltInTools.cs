@@ -90,37 +90,39 @@ namespace LocalAI.Core.Tools
         };
 
         /// <summary>
-        /// The workspace folder (created when missing).
+        /// The default workspace folder, used when a call does not name one (created when missing).
         /// </summary>
-        public string Root
+        public string Root => WorkspaceFor(null);
+
+        /// <summary>The workspace folder for a call: the given one, or the default (created when missing).</summary>
+        private string WorkspaceFor(string? workspace)
         {
-            get
-            {
-                var root = Path.GetFullPath(options().Root);
-                Directory.CreateDirectory(root);
-                return root;
-            }
+            var root = Path.GetFullPath(string.IsNullOrWhiteSpace(workspace) ? options().Root : workspace.Trim());
+            Directory.CreateDirectory(root);
+            return root;
         }
 
         /// <summary>
         /// Runs a tool. Errors (bad arguments, missing files) are returned as text
         /// for the model to read rather than thrown.
         /// </summary>
-        public ToolExecutionResult Execute(string name, string? arguments)
+        /// <param name="workspace">The folder relative paths start from (e.g. one per chat); empty uses <see cref="Root"/>.</param>
+        public ToolExecutionResult Execute(string name, string? arguments, string? workspace = null)
         {
             try
             {
+                var root = WorkspaceFor(workspace);
                 using var document = JsonDocument.Parse(string.IsNullOrWhiteSpace(arguments) ? "{}" : arguments);
                 var args = document.RootElement;
                 if (args.ValueKind != JsonValueKind.Object) throw new ToolException("The arguments must be a JSON object.");
 
                 var content = name switch
                 {
-                    "read_file" => ReadFile(args),
-                    "write_file" => WriteFile(args),
-                    "list_files" => ListFiles(args),
-                    "find_files" => FindFiles(args),
-                    "grep" => Grep(args),
+                    "read_file" => ReadFile(args, root),
+                    "write_file" => WriteFile(args, root),
+                    "list_files" => ListFiles(args, root),
+                    "find_files" => FindFiles(args, root),
+                    "grep" => Grep(args, root),
                     _ => throw new ToolException($"There is no tool named '{name}'.")
                 };
                 return new ToolExecutionResult(name, content, false);
@@ -134,10 +136,10 @@ namespace LocalAI.Core.Tools
 
         #region Tools.
 
-        private string ReadFile(JsonElement args)
+        private string ReadFile(JsonElement args, string root)
         {
-            var path = Resolve(RequiredString(args, "path"));
-            if (!File.Exists(path)) throw new ToolException($"The file '{Relative(path)}' does not exist.");
+            var path = Resolve(root, RequiredString(args, "path"));
+            if (!File.Exists(path)) throw new ToolException($"The file '{Relative(root, path)}' does not exist.");
 
             int start = Math.Max(1, OptionalInt(args, "start_line") ?? 1);
             int? maxLines = OptionalInt(args, "max_lines");
@@ -157,34 +159,34 @@ namespace LocalAI.Core.Tools
                 written++;
             }
 
-            if (number == 0) return $"{Relative(path)} is empty.";
-            if (written == 0) return $"{Relative(path)} has only {number} lines.";
+            if (number == 0) return $"{Relative(root, path)} is empty.";
+            if (written == 0) return $"{Relative(root, path)} has only {number} lines.";
             if (truncated) output.Append($"[... more lines follow; read again with start_line={start + written} ...]\n");
             return output.ToString();
         }
 
-        private string WriteFile(JsonElement args)
+        private string WriteFile(JsonElement args, string root)
         {
-            var path = Resolve(RequiredString(args, "path"));
+            var path = Resolve(root, RequiredString(args, "path"));
             var content = args.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String
                 ? c.GetString()!
                 : throw new ToolException("'content' is required and must be a string.");
             bool append = args.TryGetProperty("append", out var a) && a.ValueKind == JsonValueKind.True;
 
-            if (Directory.Exists(path)) throw new ToolException($"'{Relative(path)}' is a folder.");
+            if (Directory.Exists(path)) throw new ToolException($"'{Relative(root, path)}' is a folder.");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             bool existed = File.Exists(path);
             if (append) File.AppendAllText(path, content);
             else File.WriteAllText(path, content);
 
             var verb = append ? "Appended" : existed ? "Overwrote" : "Created";
-            return $"{verb} {Relative(path)} ({Encoding.UTF8.GetByteCount(content)} bytes).";
+            return $"{verb} {Relative(root, path)} ({Encoding.UTF8.GetByteCount(content)} bytes).";
         }
 
-        private string ListFiles(JsonElement args)
+        private string ListFiles(JsonElement args, string root)
         {
-            var path = Resolve(OptionalString(args, "path") ?? ".");
-            if (!Directory.Exists(path)) throw new ToolException($"The folder '{Relative(path)}' does not exist.");
+            var path = Resolve(root, OptionalString(args, "path") ?? ".");
+            if (!Directory.Exists(path)) throw new ToolException($"The folder '{Relative(root, path)}' does not exist.");
             bool recursive = args.TryGetProperty("recursive", out var r) && r.ValueKind == JsonValueKind.True;
             int max = MaxResults();
 
@@ -194,20 +196,20 @@ namespace LocalAI.Core.Tools
             foreach (var directory in Directory.EnumerateDirectories(path, "*", options).Order(StringComparer.OrdinalIgnoreCase))
             {
                 if (count++ >= max) break;
-                output.Append(Relative(directory).Replace('\\', '/')).Append("/\n");
+                output.Append(Relative(root, directory).Replace('\\', '/')).Append("/\n");
             }
             foreach (var file in Directory.EnumerateFiles(path, "*", options).Order(StringComparer.OrdinalIgnoreCase))
             {
                 if (count++ >= max) break;
-                output.Append(Relative(file).Replace('\\', '/')).Append($" ({new FileInfo(file).Length} bytes)\n");
+                output.Append(Relative(root, file).Replace('\\', '/')).Append($" ({new FileInfo(file).Length} bytes)\n");
             }
 
-            if (count == 0) return $"{Relative(path)} is empty.";
+            if (count == 0) return $"{Relative(root, path)} is empty.";
             if (count > max) output.Append($"[... stopped after {max} entries ...]\n");
             return output.ToString();
         }
 
-        private string FindFiles(JsonElement args)
+        private string FindFiles(JsonElement args, string root)
         {
             var pattern = RequiredString(args, "pattern");
             //Accept "**/*.md" style patterns: only the file name part matters, the search is always recursive.
@@ -215,12 +217,12 @@ namespace LocalAI.Core.Tools
             if (pattern.Contains('/')) pattern = pattern[(pattern.LastIndexOf('/') + 1)..];
             if (pattern.Length == 0) pattern = "*";
 
-            var path = Resolve(OptionalString(args, "path") ?? ".");
-            if (!Directory.Exists(path)) throw new ToolException($"The folder '{Relative(path)}' does not exist.");
+            var path = Resolve(root, OptionalString(args, "path") ?? ".");
+            if (!Directory.Exists(path)) throw new ToolException($"The folder '{Relative(root, path)}' does not exist.");
             int max = MaxResults();
 
             var matches = Directory.EnumerateFiles(path, pattern, Recursive)
-                .Select(o => Relative(o).Replace('\\', '/'))
+                .Select(o => Relative(root, o).Replace('\\', '/'))
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .Take(max + 1)
                 .ToList();
@@ -230,12 +232,12 @@ namespace LocalAI.Core.Tools
             return matches.Count > max ? output + $"\n[... stopped after {max} files ...]" : output;
         }
 
-        private string Grep(JsonElement args)
+        private string Grep(JsonElement args, string root)
         {
             var pattern = RequiredString(args, "pattern");
             bool ignoreCase = args.TryGetProperty("ignore_case", out var i) && i.ValueKind == JsonValueKind.True;
             var filePattern = OptionalString(args, "file_pattern") ?? "*";
-            var path = Resolve(OptionalString(args, "path") ?? ".");
+            var path = Resolve(root, OptionalString(args, "path") ?? ".");
             int max = MaxResults();
 
             Regex regex;
@@ -251,7 +253,7 @@ namespace LocalAI.Core.Tools
 
             IEnumerable<string> files = File.Exists(path) ? [path]
                 : Directory.Exists(path) ? Directory.EnumerateFiles(path, filePattern, Recursive).Order(StringComparer.OrdinalIgnoreCase)
-                : throw new ToolException($"'{Relative(path)}' does not exist.");
+                : throw new ToolException($"'{Relative(root, path)}' does not exist.");
 
             var output = new StringBuilder();
             int matches = 0;
@@ -269,7 +271,7 @@ namespace LocalAI.Core.Tools
                         return output.ToString();
                     }
                     var text = line.Length > 300 ? line[..300] + "..." : line;
-                    output.Append($"{Relative(file).Replace('\\', '/')}:{number}: {text}\n");
+                    output.Append($"{Relative(root, file).Replace('\\', '/')}:{number}: {text}\n");
                 }
             }
 
@@ -283,10 +285,10 @@ namespace LocalAI.Core.Tools
         /// <summary>
         /// Resolves a path: relative paths start from the workspace folder, absolute paths are used as they are.
         /// </summary>
-        private string Resolve(string path)
+        private static string Resolve(string root, string path)
         {
             var trimmed = path.Trim().Replace('/', Path.DirectorySeparatorChar);
-            return Path.GetFullPath(Path.IsPathRooted(trimmed) ? trimmed : Path.Combine(Root, trimmed));
+            return Path.GetFullPath(Path.IsPathRooted(trimmed) ? trimmed : Path.Combine(root, trimmed));
         }
 
         private static bool IsInside(string root, string path)
@@ -297,9 +299,8 @@ namespace LocalAI.Core.Tools
         }
 
         /// <summary>A path as it is shown to the model: relative inside the workspace, absolute outside it.</summary>
-        private string Relative(string path)
+        private static string Relative(string root, string path)
         {
-            var root = Root;
             if (!IsInside(root, path)) return path;
             var relative = Path.GetRelativePath(root, path);
             return relative == "." ? "(workspace root)" : relative;

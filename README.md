@@ -124,7 +124,7 @@ SQLite at `App_Data\LocalAI.db`, accessed with `NTDLS.SqliteDapperWrapper`. All 
 | `SystemPrompt` | System prompts. |
 | `CompactionPrompt` | Prompts for summarizing a conversation (placeholders `{transcript}`, `{previous_summary}`, `{max_words}`). |
 | `ModelProfile` | Models, paths and settings. |
-| `Setting` | Server-wide settings: `IntraOpThreads`, `MaxLoadedModels`, `ToolWorkspaceRoot`, `ToolMaxReadBytes`, `ToolMaxResults`. |
+| `Setting` | Server-wide settings: `IntraOpThreads`, `MaxLoadedModels`, `ToolMaxReadBytes`, `ToolMaxResults`. |
 
 `IntraOpThreads` defaults to 8: on this Core Ultra 7 155H (6 P-cores + 8 E-cores + 2 LP E-cores) letting
 ONNX Runtime use every core was about 3× slower for the 1.7B model (4 vs 12 tokens/s).
@@ -156,8 +156,9 @@ Supported by the Qwen models (Hermes `<tool_call>` format), Phi-4-mini-instruct 
 return a 400 when given tools.
 
 **Built-in file tools.** `builtin_tools: true` adds `read_file`, `write_file`, `list_files`, `find_files` and `grep` to the
-tools. Relative paths start from the workspace folder (`ToolWorkspaceRoot`, default `App_Data\Workspace`); absolute
-paths can point anywhere on the machine, so `write_file` can change any file the server can write. The client runs them by calling `POST /api/tools/execute` with `{"name": …, "arguments": …}`; the chat page
+tools. Relative paths start from the chat's workspace folder (set in the chat page's Tools panel; empty means
+`App_Data\Workspace`); absolute paths can point anywhere on the machine, so `write_file` can change any file the server
+can write. The client runs them by calling `POST /api/tools/execute` with `{"name": …, "arguments": …, "workspace": …}` (`workspace` is optional); the chat page
 does this automatically.
 
 **Context and compaction.** Each model has a context window (`ContextLength`). When a prompt passes

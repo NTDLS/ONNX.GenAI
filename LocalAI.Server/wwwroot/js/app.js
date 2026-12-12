@@ -116,7 +116,7 @@
         $("useTools").disabled = !info.supports_tools;
         if (!info.supports_tools) $("useTools").checked = false;
         $("toolsNote").textContent = info.supports_tools
-            ? "read_file, write_file, list_files, find_files and grep, on the server (relative paths start from its workspace folder)."
+            ? "read_file, write_file, list_files, find_files and grep run on the server. Relative paths start from the workspace folder above."
             : "This model was not trained to call tools.";
 
         renderModelMeta();
@@ -361,7 +361,7 @@
 
                 for (const call of message.tool_calls) {
                     setStatus(`Running ${call.function.name}…`);
-                    const result = await api("POST", "/api/tools/execute", { name: call.function.name, arguments: call.function.arguments });
+                    const result = await api("POST", "/api/tools/execute", { name: call.function.name, arguments: call.function.arguments, workspace: $("workspace").value.trim() || null });
                     const toolMessage = { role: "tool", tool_call_id: call.id, name: call.function.name, content: result.content };
                     state.conversation.push(toolMessage);
                     renderMessage(toolMessage);
@@ -883,6 +883,9 @@
 
     function wire() {
         $("model").addEventListener("change", () => { state.lastPromptTokens = null; applyModelDefaults(); });
+        //The chat's workspace folder; remembered so a reload keeps it.
+        $("workspace").value = localStorage.getItem("localai.workspace") ?? "";
+        $("workspace").addEventListener("change", () => localStorage.setItem("localai.workspace", $("workspace").value.trim()));
         $("temperature").addEventListener("input", updateRangeLabels);
         $("topP").addEventListener("input", updateRangeLabels);
         $("systemPromptSelect").addEventListener("change", onSystemPromptSelected);
