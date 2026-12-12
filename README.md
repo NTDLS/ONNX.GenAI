@@ -156,8 +156,8 @@ Supported by the Qwen models (Hermes `<tool_call>` format), Phi-4-mini-instruct 
 return a 400 when given tools.
 
 **Built-in file tools.** `builtin_tools: true` adds `read_file`, `write_file`, `list_files`, `find_files` and `grep` to the
-tools. They run inside the workspace folder (`ToolWorkspaceRoot`, default `App_Data\Workspace`), and paths that leave it
-are refused. The client runs them by calling `POST /api/tools/execute` with `{"name": …, "arguments": …}`; the chat page
+tools. Relative paths start from the workspace folder (`ToolWorkspaceRoot`, default `App_Data\Workspace`); absolute
+paths can point anywhere on the machine, so `write_file` can change any file the server can write. The client runs them by calling `POST /api/tools/execute` with `{"name": …, "arguments": …}`; the chat page
 does this automatically.
 
 **Context and compaction.** Each model has a context window (`ContextLength`). When a prompt passes

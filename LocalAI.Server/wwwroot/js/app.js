@@ -116,7 +116,7 @@
         $("useTools").disabled = !info.supports_tools;
         if (!info.supports_tools) $("useTools").checked = false;
         $("toolsNote").textContent = info.supports_tools
-            ? "read_file, write_file, list_files, find_files and grep, inside the server's workspace folder."
+            ? "read_file, write_file, list_files, find_files and grep, on the server (relative paths start from its workspace folder)."
             : "This model was not trained to call tools.";
 
         renderModelMeta();

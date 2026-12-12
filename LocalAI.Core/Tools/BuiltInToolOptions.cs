@@ -2,7 +2,7 @@ namespace LocalAI.Core.Tools
 {
     public sealed class BuiltInToolOptions
     {
-        /// <summary>The workspace folder the tools work in (created when missing).</summary>
+        /// <summary>The folder relative paths start from (created when missing). Absolute paths are not limited to it.</summary>
         public string Root { get; set; } = Path.Combine(Environment.CurrentDirectory, "Workspace");
         /// <summary>The most bytes read_file returns.</summary>
         public int MaxReadBytes { get; set; } = 65536;

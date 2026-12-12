@@ -9,7 +9,7 @@ namespace LocalAI.Core.Tools
 {
     /// <summary>
     /// File tools that run on the server: read_file, write_file, list_files, find_files and grep.
-    /// They only work inside the workspace folder; paths that leave it are refused.
+    /// Relative paths start from the workspace folder; absolute paths can point anywhere on the machine.
     /// </summary>
     /// <param name="options">Read before each use, so settings can change while the tools are in use.</param>
     public sealed class BuiltInTools(Func<BuiltInToolOptions> options, ILogger<BuiltInTools>? logger = null)
@@ -37,26 +37,26 @@ namespace LocalAI.Core.Tools
 
         public IReadOnlyList<ToolDefinition> Definitions { get; } =
         [
-            Define("read_file", "Read a text file from the workspace. Returns the file's lines, numbered from 1.",
+            Define("read_file", "Read a text file. Returns the file's lines, numbered from 1.",
                 """
                 {"type":"object","properties":{
-                  "path":{"type":"string","description":"Path of the file, relative to the workspace root."},
+                  "path":{"type":"string","description":"Path of the file: relative to the workspace root, or absolute."},
                   "start_line":{"type":"integer","description":"First line to return (1-based). Optional."},
                   "max_lines":{"type":"integer","description":"Most lines to return. Optional."}
                 },"required":["path"]}
                 """),
-            Define("write_file", "Create or overwrite a text file in the workspace (folders are created as needed).",
+            Define("write_file", "Create or overwrite a text file (folders are created as needed).",
                 """
                 {"type":"object","properties":{
-                  "path":{"type":"string","description":"Path of the file, relative to the workspace root."},
+                  "path":{"type":"string","description":"Path of the file: relative to the workspace root, or absolute."},
                   "content":{"type":"string","description":"The full text to write."},
                   "append":{"type":"boolean","description":"Append to the file instead of replacing it. Optional."}
                 },"required":["path","content"]}
                 """),
-            Define("list_files", "List the files and folders in a workspace folder.",
+            Define("list_files", "List the files and folders in a folder.",
                 """
                 {"type":"object","properties":{
-                  "path":{"type":"string","description":"Folder relative to the workspace root. Defaults to the root."},
+                  "path":{"type":"string","description":"Folder: relative to the workspace root, or absolute. Defaults to the root."},
                   "recursive":{"type":"boolean","description":"Include sub folders. Optional."}
                 }}
                 """),
@@ -64,14 +64,14 @@ namespace LocalAI.Core.Tools
                 """
                 {"type":"object","properties":{
                   "pattern":{"type":"string","description":"Wildcard pattern for the file name (* and ?)."},
-                  "path":{"type":"string","description":"Folder to search, relative to the workspace root. Defaults to the root."}
+                  "path":{"type":"string","description":"Folder to search: relative to the workspace root, or absolute. Defaults to the root."}
                 },"required":["pattern"]}
                 """),
             Define("grep", "Search the contents of text files for a regular expression. Returns file:line: text for each match.",
                 """
                 {"type":"object","properties":{
                   "pattern":{"type":"string","description":"The regular expression (or plain text) to search for."},
-                  "path":{"type":"string","description":"File or folder to search, relative to the workspace root. Defaults to the root."},
+                  "path":{"type":"string","description":"File or folder to search: relative to the workspace root, or absolute. Defaults to the root."},
                   "file_pattern":{"type":"string","description":"Only search files whose names match this wildcard, e.g. *.md. Optional."},
                   "ignore_case":{"type":"boolean","description":"Match without regard to case. Optional."}
                 },"required":["pattern"]}
@@ -103,7 +103,7 @@ namespace LocalAI.Core.Tools
         }
 
         /// <summary>
-        /// Runs a tool. Errors (bad arguments, missing files, paths outside the workspace) are returned as text
+        /// Runs a tool. Errors (bad arguments, missing files) are returned as text
         /// for the model to read rather than thrown.
         /// </summary>
         public ToolExecutionResult Execute(string name, string? arguments)
@@ -281,23 +281,12 @@ namespace LocalAI.Core.Tools
         #region Helpers.
 
         /// <summary>
-        /// Resolves a workspace-relative path and refuses anything outside the workspace.
+        /// Resolves a path: relative paths start from the workspace folder, absolute paths are used as they are.
         /// </summary>
-        private string Resolve(string relative)
+        private string Resolve(string path)
         {
-            var root = Root;
-            var trimmed = relative.Trim().Replace('/', Path.DirectorySeparatorChar);
-            if (Path.IsPathRooted(trimmed))
-            {
-                //Allow absolute paths only when they point into the workspace.
-                var absolute = Path.GetFullPath(trimmed);
-                if (IsInside(root, absolute)) return absolute;
-                throw new ToolException("Paths must be inside the workspace; use a path relative to the workspace root.");
-            }
-
-            var full = Path.GetFullPath(Path.Combine(root, trimmed));
-            if (!IsInside(root, full)) throw new ToolException("Paths must stay inside the workspace.");
-            return full;
+            var trimmed = path.Trim().Replace('/', Path.DirectorySeparatorChar);
+            return Path.GetFullPath(Path.IsPathRooted(trimmed) ? trimmed : Path.Combine(Root, trimmed));
         }
 
         private static bool IsInside(string root, string path)
@@ -307,9 +296,12 @@ namespace LocalAI.Core.Tools
                 || path.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>A path as it is shown to the model: relative inside the workspace, absolute outside it.</summary>
         private string Relative(string path)
         {
-            var relative = Path.GetRelativePath(Root, path);
+            var root = Root;
+            if (!IsInside(root, path)) return path;
+            var relative = Path.GetRelativePath(root, path);
             return relative == "." ? "(workspace root)" : relative;
         }
 
