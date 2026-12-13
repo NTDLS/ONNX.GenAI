@@ -37,7 +37,7 @@ namespace LocalAI.Core.Tools
 
         public IReadOnlyList<ToolDefinition> Definitions { get; } =
         [
-            Define("read_file", "Read a text file. Returns the file's lines, numbered from 1.",
+            Define("read_file", "Read a file. Returns the file's lines, numbered from 1.",
                 """
                 {"type":"object","properties":{
                   "path":{"type":"string","description":"Path of the file: relative to the workspace root, or absolute."},
@@ -45,7 +45,7 @@ namespace LocalAI.Core.Tools
                   "max_lines":{"type":"integer","description":"Most lines to return. Optional."}
                 },"required":["path"]}
                 """),
-            Define("write_file", "Create or overwrite a text file (folders are created as needed).",
+            Define("write_file", "Create or overwrite a file (folders are created as needed).",
                 """
                 {"type":"object","properties":{
                   "path":{"type":"string","description":"Path of the file: relative to the workspace root, or absolute."},
@@ -67,7 +67,7 @@ namespace LocalAI.Core.Tools
                   "path":{"type":"string","description":"Folder to search: relative to the workspace root, or absolute. Defaults to the root."}
                 },"required":["pattern"]}
                 """),
-            Define("grep", "Search the contents of text files for a regular expression. Returns file:line: text for each match.",
+            Define("grep", "Search the contents of files for a regular expression. Returns file:line: text for each match.",
                 """
                 {"type":"object","properties":{
                   "pattern":{"type":"string","description":"The regular expression (or plain text) to search for."},
